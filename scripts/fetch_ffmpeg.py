@@ -12,7 +12,6 @@ Sources (GPL builds, matching O3in's GPL-3.0 licence):
 import hashlib
 import io
 import platform
-import re
 import stat
 import sys
 import tarfile
@@ -23,7 +22,6 @@ import zipfile
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "packaging" / "bin"
-LIB = BIN.parent / "lib"  # shared ffmpeg libraries (Linux)
 BTBN = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 UA = "o3in-build"
 
@@ -65,8 +63,8 @@ def published_sha256(sums_url: str, filename: str) -> str:
     raise SystemExit(f"{filename} is not listed in {sums_url}")
 
 
-def keep(name: str, data: bytes, folder: Path | None = None) -> None:
-    out = (folder or BIN) / name
+def keep(name: str, data: bytes) -> None:
+    out = BIN / name
     out.write_bytes(data)
     out.chmod(out.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"  {out.relative_to(BIN.parent.parent)}  {len(data) / 1e6:.1f} MB")
@@ -74,7 +72,6 @@ def keep(name: str, data: bytes, folder: Path | None = None) -> None:
 
 def main() -> int:
     BIN.mkdir(parents=True, exist_ok=True)
-    LIB.mkdir(parents=True, exist_ok=True)
     system, machine = platform.system(), platform.machine().lower()
     if system == "Darwin":
         arch = "arm64" if machine in ("arm64", "aarch64") else "amd64"
@@ -86,33 +83,18 @@ def main() -> int:
             z = zipfile.ZipFile(io.BytesIO(fetch(f"{base}/{tool}.zip", sha)))
             keep(tool, z.read(next(n for n in z.namelist() if Path(n).name == tool)))
     elif system == "Windows":
-        # "shared" builds: ffmpeg and ffprobe share one set of DLLs instead of each carrying
-        # its own copy, which roughly halves the download.
-        name = "ffmpeg-master-latest-win64-gpl-shared.zip"
+        # Single-file ("static") builds: measured smaller once packaged than the "shared" ones.
+        name = "ffmpeg-master-latest-win64-gpl.zip"
         z = zipfile.ZipFile(io.BytesIO(fetch(BTBN + name, published_sha256(BTBN + "checksums.sha256", name))))
-        for n in z.namelist():
-            base = n.rsplit("/", 1)[-1]
-            if "/bin/" in n and (base in ("ffmpeg.exe", "ffprobe.exe") or base.lower().endswith(".dll")):
-                keep(base, z.read(n))
+        for tool in ("ffmpeg.exe", "ffprobe.exe"):
+            keep(tool, z.read(next(n for n in z.namelist() if n.endswith("/bin/" + tool))))
     elif system == "Linux":
         arch = "linuxarm64" if machine in ("arm64", "aarch64") else "linux64"
-        name = f"ffmpeg-master-latest-{arch}-gpl-shared.tar.xz"
+        name = f"ffmpeg-master-latest-{arch}-gpl.tar.xz"
         t = tarfile.open(fileobj=io.BytesIO(fetch(BTBN + name, published_sha256(BTBN + "checksums.sha256", name))), mode="r:xz")
-        members = {m.name: m for m in t.getmembers()}
-        for m in members.values():
-            if m.isfile() and m.name.endswith(("/bin/ffmpeg", "/bin/ffprobe")):
-                keep(m.name.rsplit("/", 1)[-1], t.extractfile(m).read())
-        # Keep each library once, under the name ffmpeg loads it by (e.g. libavcodec.so.62),
-        # not also as libavcodec.so and libavcodec.so.62.x.y (symlinks to the same file).
-        for m in members.values():
-            base = m.name.rsplit("/", 1)[-1]
-            if "/lib/" not in m.name or not re.fullmatch(r"lib[\w+-]+\.so\.\d+", base):
-                continue
-            real = m
-            while real is not None and real.issym():
-                real = members.get(m.name.rsplit("/", 1)[0] + "/" + real.linkname.rsplit("/", 1)[-1])
-            if real is not None and real.isfile():
-                keep(base, t.extractfile(real).read(), LIB)
+        for tool in ("ffmpeg", "ffprobe"):
+            m = next(m for m in t.getmembers() if m.name.endswith("/bin/" + tool))
+            keep(tool, t.extractfile(m).read())
     else:
         print(f"No ffmpeg source configured for {system}", file=sys.stderr)
         return 1
