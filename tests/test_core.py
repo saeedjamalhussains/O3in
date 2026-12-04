@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 import pytest
@@ -151,7 +150,7 @@ def test_prefers_unprocessed_audio_over_drc():
 
 
 def test_audio_paired_to_video_container():
-    vp9, h264 = V("v", 2160, "vp9"), V("h", 2160, "avc1", tbr=1)
+    vp9 = V("v", 2160, "vp9")
     aac, opus = A("140", abr=129.5), A("251", "opus", abr=129.0)
     s = select([vp9, aac, opus])
     assert s.audio.id == "251" and s.container == "webm"
@@ -621,3 +620,21 @@ def test_server_can_pick_a_free_port():
         assert port > 0 and r.url == f"http://127.0.0.1:{port}/"
     finally:
         r.close()
+
+
+def test_windows_chromium_signin_help_points_to_firefox(monkeypatch):
+    from o3in import signin
+    monkeypatch.setattr(signin.os, "name", "nt")
+    monkeypatch.setattr(signin.sys, "platform", "win32")
+    msg = signin.unreadable_help("chrome")
+    assert "Firefox" in msg and "Close" not in msg
+
+
+def test_gallerydl_child_output_is_utf8(monkeypatch):
+    import subprocess as sp
+    from o3in.adapters import gallerydl
+    seen = {}
+    monkeypatch.setattr(gallerydl, "_cmd", lambda: ["gallery-dl"])
+    monkeypatch.setattr(gallerydl.subprocess, "run", lambda cmd, **kw: seen.update(kw) or sp.CompletedProcess(cmd, 0, "", ""))
+    gallerydl.GalleryDlAdapter()._run(["--version"])
+    assert seen["encoding"] == "utf-8" and seen["env"]["PYTHONIOENCODING"] == "utf-8"

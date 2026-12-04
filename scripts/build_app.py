@@ -4,10 +4,11 @@
     python scripts/fetch_ffmpeg.py     # optional: bundle ffmpeg (release builds do)
     python scripts/build_app.py
 
-Results go to dist/release/:
-  macOS    O3in-<version>-macos-<arch>.dmg   (drag O3in to Applications)
-  Windows  O3in-<version>-windows-x64-setup.exe (if Inno Setup is installed) and a portable .zip
-  Linux    O3in-<version>-linux-<arch>.tar.gz (run ./install.sh, or ./o3in directly)
+Results go to dist/release/. The names carry no version number, so the README's
+"releases/latest/download/<name>" links always point at the newest release:
+  macOS    O3in-macOS-AppleSilicon.dmg / O3in-macOS-Intel.dmg
+  Windows  O3in-Windows-Setup.exe (needs Inno Setup) and O3in-Windows-Portable.zip
+  Linux    O3in-Linux-x64.tar.gz / O3in-Linux-arm64.tar.gz
 """
 
 import platform
@@ -49,7 +50,7 @@ def package_macos() -> Path:
     stage.mkdir(parents=True)
     run("ditto", str(app), str(stage / "O3in.app"))
     (stage / "Applications").symlink_to("/Applications")
-    out = RELEASE / f"O3in-{__version__}-macos-{arch()}.dmg"
+    out = RELEASE / f"O3in-macOS-{'AppleSilicon' if arch() == 'arm64' else 'Intel'}.dmg"
     out.unlink(missing_ok=True)
     run("hdiutil", "create", "-volname", "O3in", "-srcfolder", str(stage), "-fs", "HFS+",
         "-format", "ULMO", "-ov", str(out))
@@ -58,7 +59,7 @@ def package_macos() -> Path:
 
 def package_windows() -> list[Path]:
     folder = DIST / "O3in"
-    portable = RELEASE / f"O3in-{__version__}-windows-{arch()}-portable.zip"
+    portable = RELEASE / "O3in-Windows-Portable.zip"
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in folder.rglob("*"):
             z.write(p, Path("O3in") / p.relative_to(folder))
@@ -66,8 +67,8 @@ def package_windows() -> list[Path]:
     iscc = shutil.which("iscc") or next((str(p) for p in Path("C:/Program Files (x86)").glob("Inno Setup*/ISCC.exe")), None)
     if iscc:
         run(iscc, f"/DAppVersion={__version__}", f"/DSourceDir={folder}", f"/DOutputDir={RELEASE}",
-            f"/DOutputName=O3in-{__version__}-windows-{arch()}-setup", str(ROOT / "packaging" / "windows" / "o3in.iss"))
-        outs.append(RELEASE / f"O3in-{__version__}-windows-{arch()}-setup.exe")
+            "/DOutputName=O3in-Windows-Setup", str(ROOT / "packaging" / "windows" / "o3in.iss"))
+        outs.append(RELEASE / "O3in-Windows-Setup.exe")
     else:
         print("Inno Setup not found: made the portable .zip only.")
     return outs
@@ -79,9 +80,9 @@ def package_linux() -> Path:
         shutil.copy2(ROOT / "packaging" / "linux" / name, folder / name)
     shutil.copy2(ROOT / "packaging" / "icons" / "o3in-256.png", folder / "o3in.png")
     (folder / "install.sh").chmod(0o755)
-    out = RELEASE / f"O3in-{__version__}-linux-{arch()}.tar.gz"
+    out = RELEASE / f"O3in-Linux-{arch()}.tar.gz"
     with tarfile.open(out, "w:gz", compresslevel=9) as t:
-        t.add(folder, arcname=f"o3in-{__version__}")
+        t.add(folder, arcname="o3in")
     return out
 
 

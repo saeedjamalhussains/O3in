@@ -6,6 +6,7 @@ __pycache__/
 build/
 dist/
 packaging/bin/
+packaging/lib/
 
 # Python
 .venv/

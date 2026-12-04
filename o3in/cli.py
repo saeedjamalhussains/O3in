@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -47,10 +48,21 @@ def cmd_doctor(_a, _c) -> int:
     print(f"O3in {__version__}")
     for name, ad in build_adapters().items():
         print(f"  {name:<11} {'ok' if ad.available() else 'MISSING (pip install ' + name + ')'}")
-    print(f"  {'ffmpeg':<11} {merge.ffmpeg_path() or 'MISSING: needed to merge separate video+audio losslessly'}")
-    print(f"  {'ffprobe':<11} {merge.ffprobe_path() or 'MISSING: needed for technical verification'}")
+    ok = True
+    for name, path, why in (("ffmpeg", merge.ffmpeg_path(), "needed to merge separate video+audio losslessly"),
+                            ("ffprobe", merge.ffprobe_path(), "needed for technical verification")):
+        if not path:
+            print(f"  {name:<11} MISSING: {why}")
+            continue
+        try:  # prove it runs, not just that the file exists
+            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=30, **runtime.no_window())
+            version = out.stdout.split("\n", 1)[0].split(" Copyright")[0] if out.returncode == 0 else None
+        except OSError:
+            version = None
+        ok &= version is not None
+        print(f"  {name:<11} {path}  ({version or 'BROKEN: it would not start'})")
     print(f"  data dir    {data_dir()}")
-    return 0
+    return 0 if ok else 1
 
 
 def cmd_analyse(a, c) -> int:

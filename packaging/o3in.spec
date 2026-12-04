@@ -11,8 +11,12 @@ sys.path.insert(0, str(ROOT))
 from o3in import __version__  # noqa: E402
 
 ICONS = ROOT / "packaging" / "icons"
-BIN = ROOT / "packaging" / "bin"
-tools = [(str(p), "bin") for p in BIN.glob("*") if p.is_file() and p.name.split(".")[0] in ("ffmpeg", "ffprobe")]
+BIN, LIB = ROOT / "packaging" / "bin", ROOT / "packaging" / "lib"
+# ffmpeg/ffprobe plus, for the smaller "shared" builds, their libraries (DLLs beside them on
+# Windows; .so files in lib/ on Linux, found through LD_LIBRARY_PATH set by o3in.runtime).
+tools = [(str(p), "bin") for p in BIN.glob("*")
+         if p.is_file() and (p.name.split(".")[0] in ("ffmpeg", "ffprobe") or p.suffix.lower() == ".dll")]
+tools += [(str(p), "lib") for p in LIB.glob("*.so*") if p.is_file()]
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],

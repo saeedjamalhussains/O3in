@@ -8,6 +8,7 @@ Platforms without sign-in turned on stay fully anonymous.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 import threading
@@ -229,6 +230,9 @@ def unreadable_help(browser: str) -> str:
     if sys.platform == "darwin" and browser in ("chrome", "edge", "brave", "chromium", "opera", "vivaldi"):
         return (f"macOS should ask to let O3in use “{name} Safe Storage” in your keychain. Click Always Allow "
                 "(or Allow), then try again. If you clicked Deny, just try again to get the prompt back.")
+    if os.name == "nt" and browser in ("chrome", "edge", "brave", "chromium", "opera", "vivaldi"):
+        return (f"On Windows, {name} locks its sign-ins so other apps can't read them. Log in to the site "
+                "in Firefox instead and choose Firefox in O3in's Sign-ins.")
     if browser in ("chrome", "edge", "brave", "chromium", "opera", "vivaldi"):
         return f"Close {name} completely and try again; it can lock its cookie file while open."
     return f"Make sure {name} is installed and you have opened it at least once."
@@ -240,9 +244,7 @@ def check(platform: str, browser: str) -> SigninCheck:
     bname = browser_name(browser)
     if browser not in BROWSERS:
         return SigninCheck("error", f"{browser} isn't a supported browser.")
-    try:
-        import yt_dlp.cookies  # noqa: F401
-    except ImportError:
+    if importlib.util.find_spec("yt_dlp") is None:
         return SigninCheck("error", "yt-dlp is not installed, so sign-in can't be used.")
 
     if macos_blocked(browser):

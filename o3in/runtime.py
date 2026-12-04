@@ -41,6 +41,11 @@ def prepare_environment() -> None:
     extra = [str(d) for d in tool_dirs() if str(d) not in current]
     if extra:
         os.environ["PATH"] = os.pathsep.join(extra + [p for p in current if p])
+    b = bundle_dir()
+    if b is not None and sys.platform.startswith("linux") and (b / "lib").is_dir():
+        # The bundled ffmpeg uses shared libraries kept in lib/.
+        libs = os.environ.get("LD_LIBRARY_PATH", "")
+        os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(p for p in (str(b / "lib"), libs) if p)
 
 
 def no_window() -> dict:
@@ -65,5 +70,10 @@ def run_gallery_dl(argv: list[str]) -> int:
     """Entry point for GALLERY_DL_FLAG: behave exactly like the gallery-dl command."""
     import gallery_dl
     ensure_std_streams()
+    for stream in (sys.stdout, sys.stderr):  # O3in reads this output as UTF-8 on every system
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     sys.argv = ["gallery-dl"] + argv
     return int(gallery_dl.main() or 0)

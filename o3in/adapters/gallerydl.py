@@ -6,7 +6,9 @@ and isolates crashes. Images are saved byte-for-byte as served (no conversion).
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -28,11 +30,9 @@ def _cmd() -> list[str] | None:
     exe = shutil.which("gallery-dl")
     if exe:
         return [exe]
-    try:
-        import gallery_dl  # noqa: F401
+    if importlib.util.find_spec("gallery_dl") is not None:
         return [sys.executable, "-m", "gallery_dl"]
-    except ImportError:
-        return None
+    return None
 
 
 def parse_dump(lines: list) -> tuple[dict, list[dict]]:
@@ -155,9 +155,10 @@ class GalleryDlAdapter(Adapter):
         # The only sign-in used is the browser the person chose for this platform.
         browser = self.browser_for(platform) if platform else None
         auth = signin.gallerydl_args(browser, platform) if browser else []
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}  # Windows defaults to a legacy code page
         return subprocess.run(base + ["--config-ignore", "--no-colors"] + auth + args,
                               capture_output=True, text=True, encoding="utf-8", errors="replace",
-                              timeout=timeout, **runtime.no_window())
+                              timeout=timeout, env=env, **runtime.no_window())
 
     def analyse(self, url: str, platform: str) -> PostInfo:
         # output.private: include the stream manifest gallery-dl hands to yt-dlp, so the real
