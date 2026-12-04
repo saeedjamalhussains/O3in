@@ -1,0 +1,140 @@
+"""Download queue: concurrency, retries with backoff, pause/resume, cancel."""
+
+from __future__ import annotations
+
+import itertools
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+
+from . import access
+from .engine import Engine, EngineError
+from .quality import Preferences
+
+TERMINAL = {"done", "failed", "cancelled"}
+
+
+@dataclass
+class Job:
+    id: int
+    url: str
+    prefs: Preferences
+    status: str = "queued"  # queued|analysing|downloading|done|failed|cancelled
+    title: str | None = None
+    platform: str | None = None
+    downloaded: int = 0
+    total: int | None = None
+    speed: float | None = None
+    eta: float | None = None
+    attempts: int = 0
+    error: str | None = None
+    reason: str | None = None
+    files: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    thumbnail: str | None = None
+    _post: object = field(default=None, repr=False)
+
+    def to_dict(self) -> dict:
+        pct = round(100 * self.downloaded / self.total, 1) if self.total else None
+        return {"id": self.id, "url": self.url, "mode": self.prefs.mode.value, "status": self.status,
+                "title": self.title, "platform": self.platform, "percent": pct,
+                "speed": self.speed, "eta": self.eta, "attempts": self.attempts,
+                "error": self.error, "reason": self.reason, "files": self.files, "notes": self.notes,
+                "thumbnail": self.thumbnail}
+
+
+class DownloadQueue:
+    def __init__(self, engine: Engine, concurrency: int | None = None, retries: int | None = None):
+        self.engine = engine
+        self.retries = engine.config.retries if retries is None else retries
+        self._pool = ThreadPoolExecutor(max_workers=max(1, concurrency or engine.config.concurrency))
+        self._ids = itertools.count(1)
+        self._jobs: dict[int, Job] = {}
+        self._lock = threading.Lock()
+        self._running = threading.Event()
+        self._running.set()
+
+    def add(self, url: str, prefs: Preferences | None = None, post=None) -> Job:
+        """`post` may be a PostInfo already analysed for this URL, to skip re-analysis."""
+        job = Job(next(self._ids), url, prefs or Preferences())
+        job._post = post
+        with self._lock:
+            self._jobs[job.id] = job
+        self._pool.submit(self._run, job)
+        return job
+
+    def jobs(self) -> list[Job]:
+        with self._lock:
+            return list(self._jobs.values())
+
+    def pause(self) -> None:
+        """Queued jobs wait; running downloads finish their current file."""
+        self._running.clear()
+
+    def resume(self) -> None:
+        self._running.set()
+
+    @property
+    def paused(self) -> bool:
+        return not self._running.is_set()
+
+    def cancel(self, job_id: int) -> bool:
+        job = self._jobs.get(job_id)
+        if job and job.status == "queued":
+            job.status = "cancelled"
+            return True
+        return False
+
+    def wait(self) -> None:
+        while any(j.status not in TERMINAL for j in self.jobs()):
+            time.sleep(0.2)
+
+    def shutdown(self) -> None:
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
+    def _progress(self, job: Job):
+        def cb(d: dict):
+            if d.get("downloaded_bytes") is not None:
+                job.downloaded = d["downloaded_bytes"]
+            job.total = d.get("total_bytes") or d.get("total_bytes_estimate") or job.total
+            job.speed, job.eta = d.get("speed"), d.get("eta")
+        return cb
+
+    def _run(self, job: Job) -> None:
+        self._running.wait()
+        if job.status == "cancelled":
+            return
+        while True:
+            job.attempts += 1
+            try:
+                job.status = "analysing"
+                post = getattr(job, "_post", None) if job.attempts == 1 else None
+                post = post or self.engine.analyse(job.url)
+                job.title, job.platform = post.title or post.id, post.platform
+                job.thumbnail = (post.thumbnails or [None])[0]
+                job.status = "downloading"
+                res = self.engine.download(post, job.prefs, self._progress(job))
+                job.files = [str(f) for f in res.files]
+                job.notes = res.notes
+                job.status = "done"
+                return
+            except EngineError as e:
+                # Validation, quality and access errors are deterministic: do not retry.
+                msg = str(e)
+                transient = e.reason == "rate_limited" or any(
+                    k in msg.lower() for k in ("timed out", "connection", "temporarily", "http error 5", "reset"))
+                if not transient or job.attempts > self.retries:
+                    job.status, job.error, job.reason = "failed", msg, e.reason
+                    job.platform = job.platform or e.platform
+                    return
+            except Exception as e:  # network or tool failure during download
+                reason = access.classify(str(e))
+                if reason in access.NOT_PUBLIC or reason == "unavailable" or job.attempts > self.retries:
+                    job.status, job.reason = "failed", reason
+                    job.error = (str(self.engine._fail(reason, job.platform or "", access.clean(str(e))))
+                                 if reason != "unsupported" else access.clean(str(e)))
+                    return
+            job.status = "queued"
+            time.sleep(min(30, 2 ** job.attempts))
+            self._running.wait()

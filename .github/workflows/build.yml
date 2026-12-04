@@ -1,0 +1,89 @@
+# Builds the O3in desktop app on macOS (Apple Silicon + Intel), Windows and Linux.
+# Every push/PR: tests + app builds uploaded as workflow artifacts.
+# Pushing a tag like v0.2.0: also publishes them to a GitHub release (as a draft, for review).
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macOS Apple Silicon }
+          - { os: macos-15-intel, name: macOS Intel }
+          - { os: windows-2022, name: Windows x64 }
+          - { os: ubuntu-22.04, name: Linux x64 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Linux window libraries (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgirepository1.0-dev libcairo2-dev pkg-config gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0
+          python -m pip install "pygobject<3.51" pycairo
+
+      - name: Windows installer tool (Inno Setup)
+        if: runner.os == 'Windows'
+        run: choco install innosetup --no-progress -y
+
+      - name: Install
+        run: python -m pip install -e ".[build,dev]"
+
+      - name: Test
+        run: python -m pytest -q tests
+
+      - name: Bundle ffmpeg
+        run: python scripts/fetch_ffmpeg.py
+
+      - name: Build app
+        run: python scripts/build_app.py
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   app="dist/O3in.app/Contents/MacOS/O3in" ;;
+            Windows) app="dist/O3in/O3in.exe" ;;
+            *)       app="dist/o3in/o3in" ;;
+          esac
+          "$app" doctor
+          "$app" --o3in-gallery-dl --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: O3in-${{ matrix.os }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: release/*

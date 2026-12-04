@@ -1,0 +1,45 @@
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv-build/
+build/
+dist/
+packaging/bin/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Claude
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+build/
+dist/
+*.log
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

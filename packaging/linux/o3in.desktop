@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=O3in
+GenericName=Media downloader
+Comment=Privacy-first, zero-downgrade media downloader and archiver
+Exec=o3in
+Icon=o3in
+Terminal=false
+Categories=Network;AudioVideo;Utility;
+Keywords=download;video;archive;youtube;instagram;
+StartupWMClass=o3in

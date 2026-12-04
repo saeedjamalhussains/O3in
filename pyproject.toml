@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "o3in"
+version = "0.1.0"
+description = "A privacy-first, zero-downgrade media downloader and archiver."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-or-later"
+dependencies = [
+    "yt-dlp>=2025.1.1",
+    "gallery-dl>=1.28",
+]
+
+[project.optional-dependencies]
+app = ["pywebview>=5"]
+build = ["pywebview>=5", "pyinstaller>=6.10", "pillow>=10"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+o3in = "o3in.cli:main"
+
+[project.gui-scripts]
+o3in-app = "o3in.app:main"
+
+[tool.setuptools.packages.find]
+include = ["o3in*"]
+
+[tool.setuptools.package-data]
+"o3in.web" = ["*.html"]

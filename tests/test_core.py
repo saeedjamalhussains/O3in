@@ -1,0 +1,623 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from o3in import urls
+from o3in.adapters.gallerydl import parse_dump
+from o3in.adapters.ytdlp import info_to_post
+from o3in.merge import build_merge_command
+from o3in.quality import (ContainerIncompatible, MediaFormat, Mode, Preferences, QualityUnavailable,
+                          compatible_containers, from_ytdlp, select)
+from o3in.sanitize import render_template, safe_component, safe_join
+
+
+# ------------------------------------------------------------------ urls
+@pytest.mark.parametrize("u,platform", [
+    ("https://www.youtube.com/watch?v=abc", "youtube"),
+    ("youtu.be/abc", "youtube"),
+    ("https://m.youtube.com/shorts/abc", "youtube"),
+    ("https://www.instagram.com/reel/xyz/", "instagram"),
+    ("https://fb.watch/abc", "facebook"),
+    ("https://twitter.com/a/status/1", "x"),
+    ("https://x.com/a/status/1", "x"),
+    ("https://pin.it/abc", "pinterest"),
+    ("https://www.reddit.com/r/pics/comments/abc123/title/", "reddit"),
+    ("https://old.reddit.com/r/videos/comments/abc/x/", "reddit"),
+    ("https://v.redd.it/abc123", "reddit"),
+    ("https://i.redd.it/abc.jpg", "reddit"),
+    ("https://redd.it/abc123", "reddit"),
+    ("https://www.pinterest.co.uk/pin/1/", "pinterest"),
+    ("https://www.threads.net/@a/post/b", "threads"),
+])
+def test_detect(u, platform):
+    assert urls.validate(u).platform == platform
+
+
+@pytest.mark.parametrize("bad", [
+    "", "ftp://youtube.com/x", "javascript:alert(1)", "https://user:pw@youtube.com/x",
+    "http://127.0.0.1/x", "http://192.168.1.1/a", "http://localhost:8000", "https://evil-youtube.com/x",
+    "https://youtube.com.evil.io/x", "https://example.com/" + "a" * 3000,
+])
+def test_reject(bad):
+    with pytest.raises(urls.InvalidURL):
+        urls.validate(bad)
+
+
+def test_extract_urls():
+    text = "see https://youtu.be/a, and (https://x.com/b/status/1). dup https://youtu.be/a"
+    assert urls.extract_urls(text) == ["https://youtu.be/a", "https://x.com/b/status/1"]
+
+
+# -------------------------------------------------------------- sanitize
+def test_sanitize():
+    assert safe_component('a/b\\c:d*?"<>|') == "a_b_c_d______"
+    assert safe_component("CON") == "_CON"
+    assert safe_component("..") == "untitled"
+    assert len(safe_component("é" * 400).encode()) <= 150
+
+
+def test_safe_join_stays_inside(tmp_path):
+    p = safe_join(tmp_path, "..", "../../etc", "passwd")
+    assert tmp_path.resolve() in p.parents
+
+
+def test_template():
+    assert render_template("{platform}/{uploader}", {"platform": "x", "uploader": None}) == ["x", "unknown"]
+
+
+# --------------------------------------------------------------- quality
+def V(id, h, codec="avc1.640028", dr="SDR", fps=30, tbr=1000, size=None, w=None):
+    return MediaFormat(id=id, height=h, width=w or h * 16 // 9, fps=fps, vcodec=codec, acodec="none",
+                       dynamic_range=dr, tbr=tbr, filesize=size)
+
+
+def A(id, codec="mp4a.40.2", abr=128, size=None):
+    return MediaFormat(id=id, vcodec="none", acodec=codec, abr=abr, filesize=size)
+
+
+FORMATS = [
+    V("137", 1080, tbr=4000, size=100), V("248", 1080, "vp09.00.40.08", tbr=3000, size=80),
+    V("313", 2160, "vp09.00.50.08", tbr=16000, size=400), V("701", 2160, "av01.0.13M.10", dr="HDR10", tbr=20000, size=500),
+    V("18", 360, tbr=500, size=10), V("160", 144, tbr=100, size=2),
+    A("140", abr=129, size=5), A("251", "opus", abr=160, size=6),
+]
+
+
+def test_original_picks_highest_with_hdr():
+    s = select(FORMATS)
+    assert s.video.id == "701" and s.audio.id == "251"
+    assert s.needs_merge and s.format_spec == "701+251"
+    assert s.container in ("webm", "mkv", "mp4")
+
+
+def test_exact_height_never_downgrades():
+    with pytest.raises(QualityUnavailable) as e:
+        select(FORMATS, Preferences(mode=Mode.CUSTOM, exact_height=4320))
+    assert e.value.available
+
+
+def test_hdr_request_unavailable():
+    with pytest.raises(QualityUnavailable):
+        select(FORMATS, Preferences(mode=Mode.CUSTOM, dynamic_range="DV"))
+
+
+def test_custom_codec_and_height():
+    s = select(FORMATS, Preferences(mode=Mode.CUSTOM, exact_height=1080, vcodec="h264"))
+    assert s.video.id == "137"
+
+
+def test_balanced_and_data_saver():
+    assert select(FORMATS, Preferences(mode=Mode.BALANCED)).video.short_side == 1080
+    assert select(FORMATS, Preferences(mode=Mode.DATA_SAVER)).video.id == "18"
+
+
+def test_audio_only_and_video_only():
+    s = select(FORMATS, Preferences(mode=Mode.AUDIO_ONLY))
+    assert s.video is None and s.audio.id == "251" and s.container == "opus"
+    s = select(FORMATS, Preferences(mode=Mode.VIDEO_ONLY))
+    assert s.audio is None and s.video.id == "701"
+
+
+def test_portrait_shorts_use_short_side():
+    s = select([V("a", 1920, w=1080), V("b", 1280, w=720), A("x")])
+    assert s.video.id == "a" and s.video.label().startswith("1080p")
+
+
+def test_container_compat():
+    h264, vp9, aac, opus = V("v", 1080), V("v", 1080, "vp9"), A("a"), A("a", "opus")
+    assert select([h264, aac]).container == "mp4"
+    assert select([vp9, opus]).container == "webm"
+    assert "webm" not in compatible_containers(h264, aac)
+    with pytest.raises(ContainerIncompatible):
+        select([h264, aac], Preferences(mode=Mode.CUSTOM, container="webm"))
+
+
+def test_filesize_limit():
+    s = select(FORMATS, Preferences(max_filesize=120))
+    assert s.video.filesize + s.audio.filesize <= 120
+
+
+def test_muxed_only_source():
+    m = MediaFormat(id="hd", height=720, width=1280, vcodec="avc1", acodec="mp4a.40.2", tbr=2000)
+    s = select([m])
+    assert s.video is m and s.audio is None and not s.needs_merge
+
+
+def test_prefers_unprocessed_audio_over_drc():
+    drc = MediaFormat(id="140-drc", vcodec="none", acodec="mp4a.40.2", abr=129.5, note="medium, DRC")
+    orig = MediaFormat(id="140", vcodec="none", acodec="mp4a.40.2", abr=129.4, note="medium")
+    assert select([V("v", 360), drc, orig]).audio.id == "140"
+
+
+def test_audio_paired_to_video_container():
+    vp9, h264 = V("v", 2160, "vp9"), V("h", 2160, "avc1", tbr=1)
+    aac, opus = A("140", abr=129.5), A("251", "opus", abr=129.0)
+    s = select([vp9, aac, opus])
+    assert s.audio.id == "251" and s.container == "webm"
+    # but never accept clearly worse audio just to match
+    assert select([vp9, A("140", abr=256), A("251", "opus", abr=128)]).audio.id == "140"
+
+
+def test_from_ytdlp_unknown_codecs():
+    f = from_ytdlp({"format_id": "x", "height": 720, "ext": "mp4", "vcodec": None, "acodec": None})
+    assert f.has_video and f.has_audio
+
+
+# --------------------------------------------------------------- adapters
+def test_info_to_post_skips_drm_and_storyboards():
+    info = {"id": "abc", "title": "T", "uploader": "U", "formats": [
+        {"format_id": "sb0", "ext": "mhtml", "format_note": "storyboard", "vcodec": "none", "acodec": "none"},
+        {"format_id": "drm", "height": 1080, "vcodec": "avc1", "acodec": "none", "has_drm": True},
+        {"format_id": "137", "height": 1080, "width": 1920, "vcodec": "avc1", "acodec": "none", "ext": "mp4"},
+        {"format_id": "140", "vcodec": "none", "acodec": "mp4a.40.2", "ext": "m4a", "abr": 128},
+    ]}
+    post = info_to_post(info, "https://youtube.com/watch?v=abc", "youtube")
+    assert [f.id for f in post.items[0].formats] == ["137", "140"]
+
+
+def test_info_to_post_carousel():
+    info = {"_type": "playlist", "id": "p", "entries": [
+        {"id": "1", "formats": [{"format_id": "v", "height": 1080, "width": 1080, "vcodec": "avc1", "acodec": "aac", "ext": "mp4"}]},
+        {"id": "2", "formats": [{"format_id": "v", "height": 640, "width": 640, "vcodec": "avc1", "acodec": "aac", "ext": "mp4"}]},
+    ]}
+    post = info_to_post(info, "https://instagram.com/p/x", "instagram")
+    assert len(post.items) == 2 and post.items[1].index == 1
+
+
+def test_gallerydl_parse():
+    meta, files = parse_dump([[2, {"id": 5, "title": "Pin"}], [3, "https://i.pinimg.com/originals/a.jpg", {"extension": "jpg"}]])
+    assert meta["id"] == 5 and files[0]["url"].endswith("a.jpg")
+
+
+# ------------------------------------------------------------------ merge
+def test_merge_is_stream_copy():
+    cmd = build_merge_command(Path("v.mp4"), Path("a.m4a"), Path("o.mp4"), "mp4")
+    assert cmd[cmd.index("-c") + 1] == "copy"
+    assert "-vf" not in cmd and "-crf" not in cmd and "-b:v" not in cmd
+
+
+# ------------------------------------------------------- capabilities / web
+from o3in.adapters.base import MediaItem, PostInfo
+from o3in.capabilities import capabilities
+from o3in.web import check_links, selection_summary
+
+
+def _post(items):
+    return PostInfo(url="u", platform="youtube", id="1", items=items)
+
+
+def test_capabilities_video_post_offers_only_real_options():
+    c = capabilities(_post([MediaItem(0, "video", FORMATS)]))
+    assert c["kind"] == "video" and c["heights"][0] == 2160
+    assert c["dynamic_ranges"] == ["HDR10", "SDR"]
+    assert "balanced" in c["modes"] and "audio_only" in c["modes"] and "images_only" not in c["modes"]
+
+
+def test_capabilities_image_gallery():
+    c = capabilities(_post([MediaItem(0, "image", image_url="a"), MediaItem(1, "image", image_url="b")]))
+    assert c["kind"] == "gallery" and c["modes"] == ["original", "complete_post"]
+
+
+def test_check_links_mixed():
+    out = check_links("https://youtu.be/a  https://example.com/x  http://127.0.0.1/")
+    assert [l["ok"] for l in out] == [True, False, False]
+    assert out[0]["platform_name"] == "YouTube"
+
+
+def test_selection_summary_reports_not_downgrades():
+    post = _post([MediaItem(0, "video", FORMATS)])
+    s = selection_summary(post, Preferences(mode=Mode.CUSTOM, exact_height=4320))
+    assert not s["ok"] and s["items"][0]["available"]
+    s = selection_summary(post, Preferences())
+    assert s["ok"] and s["estimated_bytes"] == 506
+
+
+def test_exact_fps_and_container_caps():
+    fs = [V("a", 1080, fps=60), V("b", 1080, fps=30, tbr=1), V("c", 1080, "vp9", fps=60), A("140"), A("251", "opus")]
+    assert select(fs, Preferences(mode=Mode.CUSTOM, exact_fps=30)).video.id == "b"
+    assert capabilities(_post([MediaItem(0, "video", fs)]))["containers"] == ["mp4", "webm", "mkv"]
+
+
+# ------------------------------------------------------------ public only
+from o3in import access
+from o3in.engine import Engine, EngineError
+
+
+@pytest.mark.parametrize("u", [
+    "https://www.instagram.com/stories/someone/1234567890/",
+    "https://www.instagram.com/stories/highlights/1789/",
+    "https://www.facebook.com/stories/123/",
+])
+def test_story_links_accepted_but_marked_signin_only(u):
+    s = urls.validate(u)
+    assert urls.signin_only_reason(s.platform, s.url)
+
+
+@pytest.mark.parametrize("u", ["https://www.instagram.com/direct/inbox/", "https://www.youtube.com/feed/subscriptions"])
+def test_non_post_pages_refused(u):
+    with pytest.raises(urls.LoginRequired):
+        urls.validate(u)
+
+
+def test_public_post_links_still_allowed():
+    for u in ("https://www.instagram.com/p/abc/", "https://www.instagram.com/reel/abc/",
+              "https://www.instagram.com/someone/", "https://www.youtube.com/shorts/abc"):
+        assert urls.validate(u)
+
+
+@pytest.mark.parametrize("msg,reason", [
+    ("\x1b[0;31mERROR:\x1b[0m [instagram:story] You need to log in to access this content. Use --cookies-from-browser", "login_required"),
+    ("[instagram] abc: This account is private", "private"),
+    ("[youtube] x: Sign in to confirm your age. This video may be inappropriate for some users.", "age_restricted"),
+    ("[youtube] x: Video unavailable", "unavailable"),
+    ("HTTP Error 429: Too Many Requests", "rate_limited"),
+    ("something odd", "unsupported"),
+    ("[Instagram] X: Instagram sent an empty media response. Check if this post is accessible in your browser without being logged-in. If it is not, then use --cookies", "not_public"),
+])
+def test_classify(msg, reason):
+    assert access.classify(msg) == reason
+
+
+def test_clean_strips_colour_codes():
+    assert access.clean("\x1b[0;31mERROR:\x1b[0m boom") == "boom"
+    assert access.clean("[0;31mERROR:[0m boom") == "boom"
+
+
+class _Fail:
+    def __init__(self, name, msg):
+        self.name, self.msg, self.calls = name, msg, 0
+    def available(self): return True
+    def analyse(self, url, platform):
+        from o3in.adapters.base import AdapterError
+        self.calls += 1
+        raise AdapterError(self.msg)
+
+
+def test_engine_reports_login_not_vague_fallback():
+    eng = Engine.__new__(Engine)
+    from o3in.config import Config
+    eng.config = Config()
+    first = _Fail("yt-dlp", "\x1b[0;31mERROR:\x1b[0m You need to log in to access this content.")
+    second = _Fail("gallery-dl", "No downloadable media found (it may be private or removed).")
+    eng.adapters = {"yt-dlp": first, "gallery-dl": second}
+    with pytest.raises(EngineError) as e:
+        eng.analyse("https://www.instagram.com/p/abc/")
+    assert e.value.reason == "login_required"
+    assert str(e.value).startswith(access.MESSAGES["login_required"]) and "Log in to Instagram" in str(e.value)
+    assert "\x1b" not in (e.value.detail or "") and "[0;31m" not in (e.value.detail or "")
+    assert second.calls == 0  # no point asking another anonymous extractor
+
+
+def test_adapters_anonymous_unless_platform_signed_in():
+    from o3in.adapters.ytdlp import YtDlpAdapter
+    from http.cookiejar import Cookie
+    from o3in import signin
+    ad = YtDlpAdapter(lambda p: {"instagram": "firefox"}.get(p))
+    o = ad._base_opts("instagram")
+    assert o["cookiesfrombrowser"] is None and o["cookiefile"] is None and not o["usenetrc"] and o["password"] is None
+
+    def ck(name, domain):
+        return Cookie(0, name, "v", None, False, domain, True, True, "/", False, True, None, False, None, None, {})
+    asked = []
+    orig = signin.platform_cookies
+    signin.platform_cookies = lambda p, b: asked.append((p, b)) or [ck("sessionid", ".instagram.com")]
+    try:
+        with ad._ydl(ad._base_opts("youtube"), "youtube") as y:
+            assert len(y.cookiejar) == 0
+        with ad._ydl(ad._base_opts("instagram"), "instagram") as y:
+            assert [c.name for c in y.cookiejar] == ["sessionid"]
+    finally:
+        signin.platform_cookies = orig
+    assert asked == [("instagram", "firefox")]
+
+
+def test_signin_cookies_are_scoped_to_the_platform(monkeypatch):
+    from http.cookiejar import Cookie
+    import yt_dlp.cookies as yc
+    from o3in import signin
+
+    def ck(name, domain):
+        return Cookie(0, name, "v", None, False, domain, True, True, "/", False, True, None, False, None, None, {})
+    calls = []
+    monkeypatch.setattr(yc, "extract_cookies_from_browser",
+                        lambda *a, **k: calls.append(1) or [ck("sessionid", ".instagram.com"), ck("bank", ".mybank.com"),
+                                                            ck("x", "www.instagram.com"), ck("evil", ".notinstagram.com")])
+    signin.forget_cookies()
+    got = signin.platform_cookies("instagram", "brave")
+    assert sorted(c.name for c in got) == ["sessionid", "x"]
+    signin.platform_cookies("instagram", "brave")
+    assert len(calls) == 1  # served from memory the second time
+    signin.forget_cookies()
+    assert signin.gallerydl_args("brave", "instagram") == ["--cookies-from-browser", "brave/.instagram.com"]
+
+
+def test_story_without_signin_explains_how_without_network():
+    eng = Engine.__new__(Engine)
+    from o3in.config import Config
+    eng.config = Config()
+    first = _Fail("yt-dlp", "should not be called")
+    eng.adapters = {"yt-dlp": first, "gallery-dl": first}
+    with pytest.raises(EngineError) as e:
+        eng.analyse("https://www.instagram.com/stories/someone/123/")
+    d = e.value.to_dict()
+    assert first.calls == 0 and d["reason"] == "login_required" and d["can_sign_in"]
+    assert "Log in to Instagram" in d["error"] and d["browser"] is None
+
+
+def test_signed_in_failure_names_the_browser():
+    eng = Engine.__new__(Engine)
+    from o3in.config import Config
+    eng.config = Config(signin={"instagram": "safari"})
+    eng.adapters = {"yt-dlp": _Fail("yt-dlp", "You need to log in to access this content"),
+                    "gallery-dl": _Fail("gallery-dl", "x")}
+    with pytest.raises(EngineError) as e:
+        eng.analyse("https://www.instagram.com/p/abc/")
+    assert "Safari" in str(e.value) and e.value.browser == "safari"
+
+
+def test_unreadable_browser_cookies_classified():
+    assert access.classify("Operation not permitted: '/Users/x/Library/Cookies/Cookies.binarycookies'") == "signin_failed"
+    assert access.classify("could not find chrome cookies database in \"/x\"") == "signin_failed"
+
+
+def test_macos_block_message_names_host_app(monkeypatch):
+    from o3in import signin
+    monkeypatch.setattr(signin, "macos_blocked", lambda b: True)
+    monkeypatch.setenv("__CFBundleIdentifier", "com.apple.Terminal")
+    r = signin.check("instagram", "brave")
+    assert r.status == "error" and "Full Disk Access" in r.message and "turn on Terminal" in r.message
+    assert "keychain" not in r.message
+
+
+def test_signed_in_empty_story_is_not_blamed_on_signin():
+    eng = Engine.__new__(Engine)
+    from o3in.config import Config
+    eng.config = Config(signin={"instagram": "brave"})
+    eng.adapters = {"yt-dlp": _Fail("yt-dlp", "[instagram:story] You need to log in to access this content"),
+                    "gallery-dl": _Fail("gallery-dl", "No downloadable media found")}
+    with pytest.raises(EngineError) as e:
+        eng.analyse("https://www.instagram.com/stories/someone/123/")
+    msg = str(e.value)
+    assert e.value.reason == "story_unavailable" and msg.startswith("This Instagram story isn't available")
+    assert "24 hours" in msg and "sign-in" not in msg.lower()
+    assert not e.value.to_dict()["can_sign_in"]
+
+
+def test_signed_in_story_uses_gallerydl_first():
+    from o3in.adapters.base import MediaItem, PostInfo
+    from o3in.config import Config
+
+    class _Ok:
+        name, calls = "gallery-dl", 0
+        def available(self): return True
+        def analyse(self, url, platform):
+            self.calls += 1
+            return PostInfo(url=url, platform=platform, id="1", items=[MediaItem(index=0, kind="video")],
+                            adapter="gallery-dl")
+
+    eng = Engine.__new__(Engine)
+    eng.config = Config(signin={"instagram": "brave"})
+    ytdlp, gdl = _Fail("yt-dlp", "[instagram:story] You need to log in to access this content"), _Ok()
+    eng.adapters = {"yt-dlp": ytdlp, "gallery-dl": gdl}
+    post = eng.analyse("https://www.instagram.com/stories/someone/")
+    assert post.adapter == "gallery-dl" and gdl.calls == 1 and ytdlp.calls == 0
+
+
+def test_gallerydl_story_dump_uses_still_and_date():
+    from o3in.adapters.gallerydl import GalleryDlAdapter
+    import subprocess, json as _json
+    dump = [[2, {"post_date": "2026-12-04 08:57:01", "user": {"username": "someone"}}],
+            [3, "https://cdn/v.mp4", {"extension": "mp4", "display_url": "https://cdn/still.jpg", "id": 9, "media_id": 77}]]
+    from o3in import merge
+    from o3in.merge import StreamProps
+    monkey = merge.probe
+    merge.probe = lambda url, timeout=120: {
+        "video": [StreamProps(codec="h264", width=720, height=1280, fps="30/1", pix_fmt=None, color_transfer=None,
+                              color_primaries=None, sample_rate=None, channels=None)],
+        "audio": [StreamProps(codec="aac", width=None, height=None, fps=None, pix_fmt=None, color_transfer=None,
+                              color_primaries=None, sample_rate="44100", channels=2)]}
+    a = GalleryDlAdapter()
+    a._run = lambda *args, **kw: subprocess.CompletedProcess([], 0, _json.dumps(dump), "")
+    post = a.analyse("https://www.instagram.com/stories/someone/", "instagram")
+    assert post.uploader == "someone" and post.timestamp == 1796374621
+    from datetime import datetime
+    when = datetime.fromtimestamp(1796374621)
+    assert post.title == f"Story of someone · {when.day} {when:%b %Y, %H.%M}" and post.id == "77"
+    assert post.items[0].kind == "video" and post.items[0].image_url == "https://cdn/still.jpg"
+    assert post.thumbnails == ["https://cdn/still.jpg"]
+    merge.probe = monkey
+    from o3in.capabilities import capabilities
+    f = post.items[0].formats[0]
+    assert (f.vcodec, f.acodec, f.height, f.fps) == ("h264", "aac", 1280, 30.0)
+    caps = capabilities(post)
+    assert caps["kind"] == "video" and caps["has_video"] and caps["has_audio"]
+    assert caps["modes"] == ["original", "complete_post"] and caps["containers"] == ["mp4"]
+    from o3in.adapters.gallerydl import served_container
+    assert served_container(post, 0) == "mp4"
+
+
+def test_dash_manifest_streams_become_formats():
+    from o3in.adapters.gallerydl import dash_formats
+    mpd = ('<MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><Period>'
+           '<AdaptationSet mimeType="video/mp4" frameRate="30/1">'
+           '<Representation id="v1" codecs="avc1.64001F" width="720" height="1280" bandwidth="1500000"/></AdaptationSet>'
+           '<AdaptationSet mimeType="audio/mp4"><Representation id="a1" codecs="mp4a.40.2" '
+           'audioSamplingRate="44100" bandwidth="128000"/></AdaptationSet></Period></MPD>')
+    v, a = dash_formats(mpd, 0)
+    assert v.has_video and not v.has_audio and (v.short_side, v.fps) == (720, 30.0)
+    assert a.has_audio and not a.has_video and a.asr == 44100
+
+
+def test_web_api_needs_the_page_token_and_same_origin():
+    import gzip as _gz, http.client, threading
+    from o3in.web import _Server, make_handler
+
+    class _Q:
+        paused = False
+        def jobs(self): return []
+    eng = type("E", (), {"config": None})()
+    srv = _Server(("127.0.0.1", 0), make_handler(eng, _Q(), set(), token="t0k"))
+    port = srv.server_address[1]
+    allowed = f"127.0.0.1:{port}"
+    srv.RequestHandlerClass = make_handler(eng, _Q(), {allowed}, token="t0k")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def req(method, path, headers=None, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request(method, path, body=body, headers={"Host": allowed, **(headers or {})})
+        r = c.getresponse(); data = r.read(); c.close()
+        return r.status, dict(r.getheaders()), data
+    try:
+        st, h, body = req("GET", "/", {"Accept-Encoding": "gzip"})
+        assert st == 200 and h["Content-Encoding"] == "gzip" and b'content="t0k"' in _gz.decompress(body)
+        assert "frame-ancestors 'none'" in h["Content-Security-Policy"] and h["Cache-Control"] == "no-store"
+        assert req("GET", "/api/jobs")[0] == 403
+        assert req("GET", "/api/jobs", {"X-O3in-Token": "wrong"})[0] == 403
+        assert req("GET", "/api/jobs", {"X-O3in-Token": "t0k"})[0] == 200
+        assert req("GET", "/api/jobs", {"X-O3in-Token": "t0k", "Sec-Fetch-Site": "cross-site"})[0] == 403
+        assert req("GET", "/api/jobs", {"X-O3in-Token": "t0k", "Origin": "https://evil.example"})[0] == 403
+        assert req("POST", "/api/check", {"X-O3in-Token": "t0k", "Content-Type": "text/plain"}, b"{}")[0] == 415
+        assert req("GET", "/api/jobs", {"X-O3in-Token": "t0k", "Host": "evil.example"})[0] == 403
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def test_post_cache_is_small_and_lru():
+    from o3in.web import PostCache
+    c = PostCache(max_items=2)
+    c.put("a", 1); c.put("b", 2); c.get("a"); c.put("c", 3)
+    assert c.get("a") == 1 and c.get("b") is None and c.get("c") == 3
+
+
+def test_signed_in_without_streams_falls_back_to_public():
+    from o3in.adapters.base import AdapterError, MediaItem, PostInfo
+    from o3in.adapters.ytdlp import ANON_KEY, YtDlpAdapter
+    from o3in.quality import MediaFormat
+    ad = YtDlpAdapter(lambda p: "brave")
+    seen = []
+
+    def fake(url, platform, anonymous):
+        seen.append(anonymous)
+        if not anonymous:
+            raise AdapterError("[youtube] x: Requested format is not available")
+        return PostInfo(url=url, platform=platform, id="x", adapter="yt-dlp", raw={ANON_KEY: True},
+                        items=[MediaItem(index=0, kind="video", formats=[MediaFormat(id="18", vcodec="avc1", acodec="mp4a")])])
+    ad._analyse = fake
+    post = ad.analyse("https://www.youtube.com/watch?v=x", "youtube")
+    assert seen == [False, True] and post.raw[ANON_KEY]
+
+    ad._analyse = lambda url, platform, anonymous: (_ for _ in ()).throw(AdapterError("Private video. Sign in"))
+    with pytest.raises(AdapterError, match="Private"):
+        ad.analyse("https://www.youtube.com/watch?v=x", "youtube")
+
+
+def _wikimedia_like():
+    from o3in.quality import from_ytdlp
+    raw = [
+        {"format_id": "0", "ext": "webm", "protocol": "https", "vcodec": "vp9", "acodec": "opus", "width": 426, "height": 240, "tbr": 383, "filesize": 30_000_000},
+        {"format_id": "1", "ext": "mov", "protocol": "https", "vcodec": "mp4v", "acodec": "none", "width": 640, "height": 360, "tbr": 1636, "filesize": 129_000_000},
+        {"format_id": "2", "ext": "webm", "protocol": "https", "vcodec": "vp9", "acodec": "opus", "width": 854, "height": 480, "tbr": 1218, "filesize": 96_000_000},
+        {"format_id": "3", "ext": "mpd", "protocol": "https", "width": 1920, "height": 1080, "tbr": -1, "filesize": -79319},
+        {"format_id": "4", "ext": "webm", "protocol": "https", "vcodec": "vp9", "acodec": "opus", "width": 1920, "height": 1080, "tbr": 3788, "filesize": 300_000_000},
+        {"format_id": "source", "ext": "webm", "protocol": "https", "width": 4000, "height": 2250, "filesize": 2_964_000_000},
+    ]
+    return raw, from_ytdlp
+
+
+def test_manifest_files_are_not_media():
+    from o3in.adapters.ytdlp import _usable_formats
+    raw, _ = _wikimedia_like()
+    ids = [f.id for f in _usable_formats({"formats": raw})]
+    assert "3" not in ids and ids == ["0", "1", "2", "4", "source"]
+
+
+def test_no_second_video_just_for_its_sound():
+    from o3in.adapters.ytdlp import _usable_formats
+    raw, _ = _wikimedia_like()
+    fmts = _usable_formats({"formats": raw})
+    s = select(fmts, Preferences(mode=Mode.DATA_SAVER))
+    assert s.video.id == "2" and s.audio is None  # 480p with its own sound, not 360p silent + a 1080p file
+    s = select(fmts, Preferences(mode=Mode.BALANCED))
+    assert s.video.id == "4" and s.audio is None
+    s = select(fmts, Preferences(mode=Mode.AUDIO_ONLY))
+    assert s.video is None and s.audio.id == "0" and "copied out unchanged" in " ".join(s.notes)
+
+
+def test_negative_sizes_mean_unknown():
+    _, from_ytdlp = _wikimedia_like()
+    f = from_ytdlp({"format_id": "x", "ext": "webm", "vcodec": "vp9", "tbr": -1, "filesize": -5})
+    assert f.tbr is None and f.filesize is None
+
+
+def test_unreadable_signin_still_opens_public_posts():
+    from o3in.adapters.base import AdapterError, MediaItem, PostInfo
+    from o3in.adapters.ytdlp import ANON_KEY, YtDlpAdapter
+    from o3in.quality import MediaFormat
+    ad = YtDlpAdapter(lambda p: "brave")
+
+    def fake(url, platform, anonymous):
+        if not anonymous:
+            raise AdapterError("Couldn't read the Brave cookies database: PermissionError")
+        return PostInfo(url=url, platform=platform, id="x", adapter="yt-dlp", raw={ANON_KEY: True},
+                        items=[MediaItem(index=0, kind="video", formats=[MediaFormat(id="18", vcodec="avc1", acodec="mp4a")])])
+    ad._analyse = fake
+    assert ad.analyse("https://www.youtube.com/watch?v=x", "youtube").raw[ANON_KEY]
+
+
+def test_packaged_app_names_itself_for_full_disk_access(monkeypatch):
+    from o3in import runtime, signin
+    monkeypatch.setattr(runtime, "frozen", lambda: True)
+    msg = signin.blocked_help("brave")
+    assert "turn on O3in" in msg and "start O3in again" not in msg
+
+
+def test_app_entry_dispatches_without_opening_a_window(capsys):
+    from o3in import app, runtime
+    seen = []
+    orig = runtime.run_gallery_dl
+    runtime.run_gallery_dl = lambda argv: seen.append(argv) or 0
+    try:
+        assert app.main([runtime.GALLERY_DL_FLAG, "--version"]) == 0 and seen == [["--version"]]
+    finally:
+        runtime.run_gallery_dl = orig
+    assert app.main(["--version"]) == 0 and "O3in" in capsys.readouterr().out
+
+
+def test_frozen_app_runs_gallery_dl_through_itself(monkeypatch):
+    import sys as _sys
+    from o3in import runtime
+    from o3in.adapters import gallerydl
+    monkeypatch.setattr(runtime, "frozen", lambda: True)
+    assert gallerydl._cmd() == [_sys.executable, runtime.GALLERY_DL_FLAG]
+
+
+def test_server_can_pick_a_free_port():
+    from o3in.config import Config
+    from o3in.web import start
+    r = start(Config(), "127.0.0.1", 0)
+    try:
+        port = int(r.url.rsplit(":", 1)[1].strip("/"))
+        assert port > 0 and r.url == f"http://127.0.0.1:{port}/"
+    finally:
+        r.close()
