@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "o3in"
-version = "0.1.4"
+version = "0.1.5"
 description = "A privacy-first, zero-downgrade media downloader and archiver."
 readme = "README.md"
 requires-python = ">=3.10"
