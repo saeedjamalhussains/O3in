@@ -13,6 +13,7 @@ Sources (GPL builds, matching O3in's GPL-3.0 licence):
 import hashlib
 import io
 import platform
+import re
 import stat
 import sys
 import tarfile
@@ -84,10 +85,19 @@ def fetch_deno(system: str, machine: str) -> None:
     tag = redirect_target("https://github.com/denoland/deno/releases/latest").rstrip("/").rsplit("/", 1)[-1]
     base = f"https://github.com/denoland/deno/releases/download/{tag}/deno-{target}.zip"
     print(f"  deno {tag}")
-    sha = fetch(base + ".sha256sum").decode().split()[0]
+    sha = sha256_from(fetch(base + ".sha256sum").decode("utf-8", "replace"))
     z = zipfile.ZipFile(io.BytesIO(fetch(base, sha)))
     exe = "deno.exe" if system == "Windows" else "deno"
     keep(exe, z.read(exe))
+
+
+def sha256_from(text: str) -> str:
+    """The SHA-256 in a checksum file. Deno's are `<hash>  <file>` on macOS and Linux, but a
+    PowerShell Get-FileHash table (uppercase) on Windows."""
+    m = re.search(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])", text)
+    if not m:
+        raise SystemExit("No SHA-256 found in the checksum file")
+    return m.group(0).lower()
 
 
 def main() -> int:

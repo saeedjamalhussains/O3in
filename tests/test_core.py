@@ -837,3 +837,18 @@ def test_yt_dlp_runs_youtube_javascript_with_deno_only_locally(monkeypatch):
     assert opts["remote_components"] == []  # never download JavaScript at run time
     monkeypatch.setattr(runtime, "deno_path", lambda: None)
     assert YtDlpAdapter()._base_opts("youtube")["js_runtimes"] == {"deno": {}}
+
+
+def test_deno_checksum_formats():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("fetch_ffmpeg", Path(__file__).parent.parent / "scripts" / "fetch_ffmpeg.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    # macOS and Linux: "<hash>  <file>".
+    unix = "e890975bc254980 7bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609".replace(" ", "") + "  deno-x86_64-unknown-linux-gnu.zip\n"
+    assert mod.sha256_from(unix) == "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609"
+    # Windows: a PowerShell Get-FileHash table, uppercase, CRLF.
+    win = (Path(__file__).parent / "data" / "deno-windows.sha256sum").read_text()
+    assert mod.sha256_from(win) == "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf"
+    with pytest.raises(SystemExit):
+        mod.sha256_from("Algorithm : SHA256\n")
