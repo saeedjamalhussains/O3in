@@ -104,6 +104,14 @@ a.btn-q{text-decoration:none;display:inline-block}
 .gallery img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .gallery figcaption{position:absolute;left:4px;top:4px;white-space:nowrap;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:4px}
 .gallery figure.off{opacity:.3}
+.gallery.pickable figure{cursor:pointer;outline-offset:2px}
+.gallery.pickable figure:focus-visible{outline:2px solid var(--accent)}
+.gallery.pickable figure::after{content:"✓";position:absolute;right:4px;top:4px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+.gallery.pickable figure.off::after{content:"";background:rgba(0,0,0,.35)}
+.pickbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+.pickbar .label{margin:0}
+.pickbar .btns{display:flex;gap:6px}
+.pickbar .btn{padding:3px 10px;font-size:13px}
 @media (max-width:560px){.gallery{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:16px;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none}.gallery figure{height:140px;scroll-snap-align:start}}
 
 /* summary */
@@ -259,7 +267,7 @@ document.querySelectorAll("[role=tab]").forEach(b => b.addEventListener("click",
 const showTab = t => document.querySelector(`[data-tab=${t}]`).click();
 
 /* ---------- state ---------- */
-const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, loading: false, error: null, seq: 0, signin: null, sMsg: null };
+const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, pick: null, loading: false, error: null, seq: 0, signin: null, sMsg: null };
 
 /* ---------- input ---------- */
 const ta = $("#links");
@@ -302,7 +310,7 @@ function renderChips() {
 /* ---------- analyse ---------- */
 async function analyse(url) {
   const seq = ++S.seq;
-  Object.assign(S, { url, post: null, caps: null, sel: null, error: null, loading: true, mode: "original", opt: {} });
+  Object.assign(S, { url, post: null, caps: null, sel: null, error: null, loading: true, mode: "original", opt: {}, pick: null });
   render();
   try {
     const r = await api("/api/analyse", { url, prefs: { mode: "original" } });
@@ -311,8 +319,11 @@ async function analyse(url) {
   } catch (e) { if (seq !== S.seq) return; Object.assign(S, { loading: false, sMsg: null, error: { ...(e.info || {}), message: e.message, reason: e.reason || "error", detail: e.detail } }); }
   render();
 }
+// Items of a multi-item post the person chose; null means every item.
+const picking = () => S.pick && S.post && S.pick.size < S.post.items.length;
 function prefs() {
   const p = { mode: S.mode };
+  if (picking()) p.items = [...S.pick].sort((a, b) => a - b);
   if (S.mode === "custom") {
     if (S.opt.height) p.exact_height = S.opt.height;
     if (S.opt.dr) p.dynamic_range = S.opt.dr;
@@ -345,7 +356,8 @@ function modeCopy(m, c) {
   })[m];
 }
 function actionLabel(c) {
-  const n = c.item_count;
+  const n = picking() ? S.pick.size : c.item_count;
+  if (picking() && !["audio_only","video_only","images_only","complete_post"].includes(S.mode)) return `Download ${n} item${n === 1 ? "" : "s"}`;
   return ({ audio_only: "Download audio", video_only: "Download video", images_only: `Download ${n>1?"images":"image"}`, complete_post: "Archive post" })[S.mode]
     || (c.kind === "image" ? "Download image" : c.kind === "gallery" ? `Download ${n} images`
        : c.kind === "carousel" || c.kind === "mixed" ? `Download ${n} items` : c.has_video ? "Download video" : "Download audio");
@@ -478,10 +490,13 @@ function render() {
 
   // gallery for multi-item posts
   if (p.items.length > 1 || (!c.has_video && c.has_images)) {
-    h += `<div class="section"><p class="label">${p.items.length > 1 ? "In this post" : "Image"}</p><div class="gallery" id="gal">${p.items.map(i => {
+    const multi = p.items.length > 1, on = i => !S.pick || S.pick.has(i.index);
+    h += `<div class="section">${multi ? `<div class="pickbar"><p class="label" id="pickn">${pickLabel()}</p>
+        <div class="btns"><button class="btn" type="button" data-pick="all">Select all</button><button class="btn" type="button" data-pick="none">Clear</button></div></div>`
+      : `<p class="label">Image</p>`}<div class="gallery${multi ? " pickable" : ""}" id="gal">${p.items.map(i => {
       const src = i.image_url || (i.kind !== "video" ? null : thumb);
-      const r = ratio(i.width, i.height);
-      return `<figure data-i="${i.index}" title="${esc(`${i.index+1} · ${i.kind}${i.width ? ` · ${i.width}×${i.height}` : ""}`)}" style="--ar:${r || 1}"${r ? ' data-known="1"' : ""}>${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" onload="fitThumb(this)" onerror="this.remove()">` : ""}<figcaption>${i.kind === "video" ? "▶ " : ""}${i.index+1}</figcaption></figure>`; }).join("")}</div></div>`;
+      const r = ratio(i.width, i.height), what = `${i.index+1} · ${i.kind}${i.width ? ` · ${i.width}×${i.height}` : ""}`;
+      return `<figure data-i="${i.index}" title="${esc(what)}" style="--ar:${r || 1}"${r ? ' data-known="1"' : ""}${multi ? ` role="checkbox" tabindex="0" aria-label="${esc(`Item ${what}`)}" aria-checked="${on(i)}"${on(i) ? "" : ' class="off"'}` : ""}>${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" onload="fitThumb(this)" onerror="this.remove()">` : ""}<figcaption>${i.kind === "video" ? "▶ " : ""}${i.index+1}</figcaption></figure>`; }).join("")}</div></div>`;
   }
 
   // modes: only what this post can actually do
@@ -509,6 +524,20 @@ function render() {
   st.innerHTML = h;
 
   st.querySelectorAll(".mode").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; render(); reselect(); });
+  if (p.items.length > 1) {
+    const gal = $("#gal"), all = () => new Set(p.items.map(i => i.index));
+    const set = pick => {
+      S.pick = pick.size === p.items.length ? null : pick;
+      gal.querySelectorAll("figure").forEach(f => { const on = !S.pick || S.pick.has(+f.dataset.i); f.classList.toggle("off", !on); f.setAttribute("aria-checked", on); });
+      $("#pickn").textContent = pickLabel();
+      if (S.pick && !S.pick.size) return renderSummary();  // nothing to ask the server about
+      reselect();
+    };
+    const toggle = f => { const pick = new Set(S.pick || all()), i = +f.dataset.i; pick.has(i) ? pick.delete(i) : pick.add(i); set(pick); };
+    gal.onclick = e => { const f = e.target.closest("figure"); if (f) toggle(f); };
+    gal.onkeydown = e => { const f = e.target.closest("figure"); if (f && (e.key === " " || e.key === "Enter")) { e.preventDefault(); toggle(f); } };
+    st.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => set(b.dataset.pick === "all" ? all() : new Set()));
+  }
   st.querySelectorAll(".chip[data-k]").forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = b.dataset.v; S.opt[k] = v === "" ? undefined : (["height","fps"].includes(k) ? +v : v); render(); reselect(); });
   renderSummary();
@@ -530,15 +559,24 @@ function vLabel(f) {
 }
 function aLabel(f) { return f ? [acod(f.acodec), f.abr ? Math.round(f.abr)+" kbps" : ""].filter(Boolean).join(" ") : ""; }
 
+function pickLabel() {
+  const n = S.post.items.length;
+  return S.pick ? `${S.pick.size} of ${n} chosen` : `In this post · all ${n} chosen`;
+}
 function renderSummary() {
   const el = $("#summary"); if (!el || !S.sel) return;
+  if (S.pick && !S.pick.size) {
+    el.innerHTML = `<div class="what"><div><b>Nothing chosen</b></div><div class="note">Tap the items you want to save.</div></div>
+      <button class="primary" id="dl" type="button" disabled>Download</button>`;
+    return;
+  }
   const c = S.caps, sel = S.sel, errs = sel.items.filter(i => i.error);
   if (errs.length) {
     const e = errs[0];
     el.innerHTML = `<div class="what"><div class="alert"><b>Not available at this quality.</b> ${esc(e.error)}
       ${e.available?.length ? `<div class="avail">${e.available.slice(0,8).map(a => `<span class="chip">${esc(a)}</span>`).join("")}</div>` : ""}</div></div>
       <button class="btn" id="reset" type="button">Use best available</button>`;
-    $("#reset").onclick = () => { S.mode = "original"; S.opt = {}; render(); reselect(); };
+    $("#reset").onclick = () => { S.mode = "original"; S.opt = {}; render(); reselect(); };  // keeps the chosen items
     return;
   }
   const picks = sel.items.filter(i => i.included && (i.video || i.audio));
@@ -577,7 +615,7 @@ async function startDownload(urls, p) {
   const b = $("#dl"); b.disabled = true; b.textContent = "Adding…";
   try {
     await api("/api/download", { urls, prefs: p });
-    ta.value = ""; grow(); Object.assign(S, { links: [], url: null, post: null, mode: "original", opt: {} });
+    ta.value = ""; grow(); Object.assign(S, { links: [], url: null, post: null, mode: "original", opt: {}, pick: null });
     renderChips(); render(); $("#clear").hidden = true; showTab("queue"); poll(true);
   } catch (e) { b.disabled = false; b.textContent = "Try again"; $("#hint").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }

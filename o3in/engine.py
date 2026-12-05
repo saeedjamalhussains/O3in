@@ -128,7 +128,10 @@ class Engine:
                                                             Mode.VIDEO_ONLY, Mode.AUDIO_ONLY):
             raise EngineError("This post is only offered as the original files, so that's how O3in saves it. "
                               "Choose Original or Complete post.")
-        for item in post.items:
+        chosen = [i for i in post.items if prefs.wants(i.index)]
+        if not chosen:
+            raise EngineError("None of the chosen items are in this post. Choose at least one item.")
+        for item in chosen:
             if item.kind == "image" or not item.formats:
                 continue
             if prefs.mode == Mode.IMAGES_ONLY:
@@ -140,10 +143,11 @@ class Engine:
             except (QualityUnavailable, ContainerIncompatible) as e:
                 avail = getattr(e, "available", None) or getattr(e, "compatible", None) or []
                 raise EngineError(f"Item {item.index + 1}: {e}" + (f" Available: {', '.join(avail)}" if avail else "")) from e
+        some = "The chosen items have" if prefs.items is not None else "This post has"
         if prefs.mode == Mode.VIDEO_ONLY and not selections:
-            raise EngineError("This post has no video.")
-        if prefs.mode == Mode.IMAGES_ONLY and not any(i.kind == "image" for i in post.items):
-            raise EngineError("This post has no images.")
+            raise EngineError(f"{some} no video.")
+        if prefs.mode == Mode.IMAGES_ONLY and not any(i.kind == "image" for i in chosen):
+            raise EngineError(f"{some} no images.")
         return selections, notes
 
     # ----------------------------------------------------------- download
@@ -177,12 +181,13 @@ class Engine:
         self._check_storage(dest, selections)
 
         complete = prefs.mode == Mode.COMPLETE_POST
-        has_images = any(i.kind == "image" for i in post.items)
+        has_images = any(i.kind == "image" and prefs.wants(i.index) for i in post.items)
         want_images = has_images and prefs.mode in (Mode.IMAGES_ONLY, Mode.COMPLETE_POST, Mode.ORIGINAL, Mode.CUSTOM)
         req = DownloadRequest(
             post=post, selections=selections, dest_dir=dest, basename=base,
             write_subtitles=complete or (self.config.write_subtitles and bool(selections) and prefs.mode != Mode.AUDIO_ONLY),
             write_thumbnail=complete or self.config.write_thumbnail,
+            items=self._chosen_files(post, prefs, selections),
         )
         files: list[Path] = []
         adapter = self.adapters[post.adapter]
@@ -198,6 +203,15 @@ class Engine:
             files.append(write_post_metadata(post, files, dest / f"{base}.o3in.json", selections))
 
         return DownloadResult(post, files, notes)
+
+    @staticmethod
+    def _chosen_files(post: PostInfo, prefs: Preferences, selections: dict[int, Selection]) -> list[int] | None:
+        """Indexes of the files to fetch, or None for all. Only narrowed when the person chose
+        items, so ordinary downloads stay exactly as before."""
+        if prefs.items is None:
+            return None
+        return [i.index for i in post.items if i.index in selections
+                or (i.kind == "image" and prefs.wants(i.index) and prefs.mode != Mode.VIDEO_ONLY)]
 
     def _download_images(self, post: PostInfo, req: DownloadRequest, progress) -> list[Path]:
         if post.adapter == "gallery-dl":

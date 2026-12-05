@@ -87,6 +87,9 @@ def selection_summary(post, prefs: Preferences) -> dict:
     """Per-item selection plus a total estimated size; errors are reported, never downgraded."""
     items, total, unknown = [], 0, False
     for item in post.items:
+        if not prefs.wants(item.index):
+            items.append({"index": item.index, "kind": item.kind, "included": False, "skipped": True})
+            continue
         if not item.formats:
             items.append({"index": item.index, "kind": item.kind,
                           "included": prefs.mode in (Mode.ORIGINAL, Mode.CUSTOM, Mode.IMAGES_ONLY, Mode.COMPLETE_POST)})

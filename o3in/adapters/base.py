@@ -85,6 +85,7 @@ class DownloadRequest:
     write_subtitles: bool = False
     write_thumbnail: bool = False
     include_images: bool = True
+    items: list[int] | None = None  # 0-based indexes to save; None = every item
 
 
 class Adapter(ABC):

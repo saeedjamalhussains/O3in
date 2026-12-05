@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import __version__, runtime, merge, urls
 from .config import Config, data_dir
-from .quality import Mode, Preferences, QualityUnavailable, select
+from .quality import Mode, Preferences, QualityUnavailable, parse_items, select
 
 
 def _size(n) -> str:
@@ -24,10 +24,18 @@ def _size(n) -> str:
 
 
 def _prefs(a) -> Preferences:
+    try:
+        return _build_prefs(a)
+    except ValueError as e:
+        raise SystemExit(f"error: {e}") from None
+
+
+def _build_prefs(a) -> Preferences:
     return Preferences(
         mode=Mode(a.mode), max_height=a.max_height, exact_height=a.height,
         dynamic_range=a.hdr, min_fps=a.fps, vcodec=a.vcodec, acodec=a.acodec,
         container=a.container, max_filesize=int(a.max_size * 1024 * 1024) if a.max_size else None,
+        items=parse_items(a.items) if getattr(a, "items", None) else None,
     )
 
 
@@ -41,6 +49,7 @@ def _add_quality_args(p):
     p.add_argument("--acodec", choices=["aac", "opus", "flac", "mp3"])
     p.add_argument("--container", choices=["mp4", "webm", "mkv", "m4a", "opus", "flac", "mka"])
     p.add_argument("--max-size", type=float, help="file size limit in MB")
+    p.add_argument("--items", help="only these items of a carousel, gallery or playlist, e.g. 1,3,5-7 (see `o3in analyse`)")
 
 
 def cmd_doctor(_a, _c) -> int:

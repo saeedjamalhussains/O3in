@@ -224,7 +224,8 @@ class GalleryDlAdapter(Adapter):
         name = req.basename.replace("{", "{{").replace("}", "}}")
         multi = len(req.post.items) > 1
         fname = f"{name} ({{num}}).{{extension}}" if multi else f"{name}.{{extension}}"
-        proc = self._run(["-D", str(req.dest_dir), "-f", fname, "--no-part", "--", req.post.url], platform=req.post.platform)
+        pick = ["--range", ",".join(str(i + 1) for i in req.items)] if req.items is not None else []
+        proc = self._run(["-D", str(req.dest_dir), "-f", fname, "--no-part", *pick, "--", req.post.url], platform=req.post.platform)
         if proc.returncode != 0:
             raise AdapterError(proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "gallery-dl failed")
         if progress:

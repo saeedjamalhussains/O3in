@@ -149,14 +149,42 @@ class Preferences:
     acodec: str | None = None
     container: str | None = None  # mp4/webm/mkv or None = auto
     max_filesize: int | None = None  # bytes
+    items: list[int] | None = None  # which items of a multi-item post to save (0-based); None = all
+
+    def wants(self, index: int) -> bool:
+        return self.items is None or index in self.items
 
     @classmethod
     def from_dict(cls, d: dict) -> "Preferences":
         d = dict(d or {})
         if "mode" in d and d["mode"]:
             d["mode"] = Mode(d["mode"])
+        if d.get("items") is not None:
+            d["items"] = parse_items(d["items"])
         known = {f for f in cls.__dataclass_fields__}
         return cls(**{k: v for k, v in d.items() if k in known and v not in ("", None)})
+
+
+def parse_items(value) -> list[int]:
+    """Item choice from the app (a list of 0-based indexes) or the command line ("1,3,5-7",
+    counted from 1). Returns sorted 0-based indexes; raises ValueError when nothing is chosen."""
+    out: set[int] = set()
+    if isinstance(value, str):
+        for part in filter(None, (p.strip() for p in value.split(","))):
+            a, _, b = part.partition("-")
+            if not a.isdigit() or (b and not b.isdigit()) or int(a) < 1 or (b and int(b) < int(a)):
+                raise ValueError(f"Not an item number or range: {part!r}. Use numbers like 1,3,5-7.")
+            out.update(range(int(a) - 1, int(b or a)))
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                raise ValueError("Item numbers must be whole numbers.")
+            out.add(v)
+    else:
+        raise ValueError("Item numbers must be a list.")
+    if not out:
+        raise ValueError("Choose at least one item.")
+    return sorted(out)
 
 
 @dataclass

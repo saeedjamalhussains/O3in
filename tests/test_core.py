@@ -852,3 +852,61 @@ def test_deno_checksum_formats():
     assert mod.sha256_from(win) == "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf"
     with pytest.raises(SystemExit):
         mod.sha256_from("Algorithm : SHA256\n")
+
+
+# ----------------------------------------------------- choosing items of a post
+def _carousel():
+    return PostInfo(url="https://www.instagram.com/p/x/", platform="instagram", id="x", adapter="gallery-dl",
+                    items=[MediaItem(0, "image", image_url="a"), MediaItem(1, "video", [V("file1", 1080)]),
+                           MediaItem(2, "image", image_url="c"), MediaItem(3, "image", image_url="d")])
+
+
+def test_parse_items():
+    from o3in.quality import parse_items
+    assert parse_items("1,3,5-7") == [0, 2, 4, 5, 6]
+    assert parse_items(" 2 , 2,1 ") == [0, 1]
+    assert parse_items([3, 0, 3]) == [0, 3]
+    for bad in ("", "0", "a", "3-1", "1-x", [], [-1], [True], ["1"], 5):
+        with pytest.raises(ValueError):
+            parse_items(bad)
+    assert Preferences.from_dict({"mode": "original"}).items is None
+    assert Preferences.from_dict({"mode": "original", "items": [2, 0]}).items == [0, 2]
+    with pytest.raises(ValueError):
+        Preferences.from_dict({"items": []})
+
+
+def test_plan_and_files_follow_chosen_items(tmp_path):
+    from o3in.config import Config
+    eng = Engine(Config(download_dir=str(tmp_path)))
+    post = _carousel()
+    sel, _ = eng.plan(post, Preferences(items=[0, 2]))
+    assert sel == {}  # the video wasn't chosen
+    assert eng._chosen_files(post, Preferences(items=[0, 2]), sel) == [0, 2]
+    sel, _ = eng.plan(post, Preferences(items=[1, 3]))
+    assert list(sel) == [1]
+    assert eng._chosen_files(post, Preferences(items=[1, 3]), sel) == [1, 3]
+    assert eng._chosen_files(post, Preferences(), sel) is None  # no choice: everything, as before
+    with pytest.raises(EngineError, match="chosen items have no images"):
+        eng.plan(post, Preferences(mode=Mode.IMAGES_ONLY, items=[1]))
+    with pytest.raises(EngineError, match="at least one"):
+        eng.plan(post, Preferences(items=[9]))
+
+
+def test_summary_marks_items_left_out():
+    s = selection_summary(_carousel(), Preferences(items=[1]))
+    assert [i["included"] for i in s["items"]] == [False, True, False, False]
+    assert s["items"][0]["skipped"] and s["ok"]
+
+
+def test_gallerydl_downloads_only_chosen_files(tmp_path):
+    import subprocess
+    from o3in.adapters.base import DownloadRequest
+    from o3in.adapters.gallerydl import GalleryDlAdapter
+    ad, calls = GalleryDlAdapter(lambda p: None), []
+    ad._run = lambda args, **k: calls.append(args) or subprocess.CompletedProcess(args, 0, "", "")
+    req = DownloadRequest(post=_carousel(), selections={}, dest_dir=tmp_path, basename="x", items=[0, 2, 3])
+    ad.download(req)
+    assert calls[-1][calls[-1].index("--range") + 1] == "1,3,4"
+    req.items = None
+    ad.download(req)
+    assert "--range" not in calls[-1]
