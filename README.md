@@ -28,7 +28,15 @@ Everything is included: ffmpeg, yt-dlp and gallery-dl ship inside the app. [All 
 <details>
 <summary><b>First launch</b></summary>
 
-- **macOS:** the app isn't notarized yet. The first time, right-click **O3in** → **Open** → **Open**.
+- **macOS:** O3in isn't notarized by Apple yet, so the first time macOS says it *"could not verify O3in is free of malware"*. Approve it once:
+  1. Click **Done** (not *Move to Bin*).
+  2. Open **System Settings → Privacy & Security**, scroll down to *"O3in was blocked…"* and click **Open Anyway**, then **Open Anyway** again and enter your Mac password.
+
+  Or, in Terminal, after moving O3in to Applications:
+  ```bash
+  xattr -dr com.apple.quarantine /Applications/O3in.app
+  ```
+  Either way, it's only needed once; after that O3in opens normally.
 - **Windows:** if SmartScreen warns about an unknown publisher, choose **More info** → **Run anyway**. The window uses Edge WebView2, which is built into Windows 10/11.
 - **Linux:** the window needs WebKitGTK (`sudo apt install gir1.2-webkit2-4.1`). Without it, O3in opens in your browser instead.
 
@@ -109,6 +117,23 @@ GitHub Actions ([`build.yml`](.github/workflows/build.yml)) builds and tests all
 ```bash
 git tag v0.1.0 && git push origin v0.1.0
 ```
+
+<details>
+<summary><b>Signing the Mac app so it opens with no warning</b></summary>
+
+This needs an [Apple Developer Program](https://developer.apple.com/programs/) membership. Add these repository secrets (**Settings → Secrets and variables → Actions**) and every release is signed and notarized automatically:
+
+| Secret | What it is |
+|---|---|
+| `MACOS_CERTIFICATE` | Your **Developer ID Application** certificate exported from Keychain Access as `.p12`, then `base64 -i cert.p12 \| pbcopy` |
+| `MACOS_CERTIFICATE_PASSWORD` | The password you set when exporting the `.p12` |
+| `APPLE_ID` | Your Apple Account email |
+| `APPLE_TEAM_ID` | The 10-character Team ID from developer.apple.com → Membership |
+| `APPLE_APP_PASSWORD` | An app-specific password from account.apple.com → Sign-In and Security |
+
+Without them, the Mac app is signed ad-hoc and people approve it once, as described under *First launch*.
+
+</details>
 
 <details>
 <summary><b>Project layout</b></summary>

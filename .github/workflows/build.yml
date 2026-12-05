@@ -52,7 +52,35 @@ jobs:
       - name: Bundle ffmpeg
         run: python scripts/fetch_ffmpeg.py
 
+      # Optional: with an Apple Developer ID in the repo secrets, the Mac app is signed and
+      # notarized so it opens with no warning. Without them it is signed ad-hoc (see README).
+      - name: Mac signing certificate
+        id: macsign
+        if: runner.os == 'macOS' && github.event_name != 'pull_request'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then echo "No Developer ID secret: ad-hoc signing."; exit 0; fi
+          kc="$RUNNER_TEMP/o3in.keychain-db"; kcpass="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          identity="$(security find-identity -v -p codesigning "$kc" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')"
+          if [ -z "$identity" ]; then echo "::error::The certificate is not a 'Developer ID Application' certificate."; exit 1; fi
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
       - name: Build app
+        env:
+          MACOS_SIGN_IDENTITY: ${{ steps.macsign.outputs.identity }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: python scripts/build_app.py
 
       - name: Smoke test

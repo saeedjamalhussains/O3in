@@ -11,6 +11,7 @@ Results go to dist/release/. The names carry no version number, so the README's
   Linux    O3in-Linux-x64.tar.gz / O3in-Linux-arm64.tar.gz
 """
 
+import os
 import platform
 import shutil
 import subprocess
@@ -40,11 +41,57 @@ def pyinstaller() -> None:
         "--distpath", str(DIST), "--workpath", str(BUILD), str(ROOT / "packaging" / "o3in.spec"))
 
 
+def sign_macos(app: Path) -> str | None:
+    """Sign the app. With a Developer ID (MACOS_SIGN_IDENTITY) it gets the hardened runtime and a
+    secure timestamp, which notarization requires; otherwise an ad-hoc signature, which runs on
+    Apple Silicon but which Gatekeeper won't recognise. Returns the identity used, if any."""
+    identity = os.environ.get("MACOS_SIGN_IDENTITY", "").strip()
+    if not identity:
+        run("codesign", "--force", "--deep", "--sign", "-", str(app))
+        print("Signed ad-hoc only: macOS will ask people to approve O3in the first time (see README).")
+        return None
+    entitlements = ROOT / "packaging" / "macos" / "entitlements.plist"
+    # Inside out: every bundled library and tool first, then the app itself.
+    main_exe = app / "Contents" / "MacOS" / "O3in"
+    nested = [p for p in app.rglob("*")
+              if p.is_file() and not p.is_symlink() and p != main_exe and _is_macho(p)]
+    print(f"Signing {len(nested)} bundled libraries and tools")
+    subprocess.run(["codesign", "--force", "--timestamp", "--options", "runtime",
+                    "--entitlements", str(entitlements), "--sign", identity, *map(str, nested)], check=True)
+    run("codesign", "--force", "--timestamp", "--options", "runtime",
+        "--entitlements", str(entitlements), "--sign", identity, str(app))
+    run("codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app))
+    return identity
+
+
+def _is_macho(p: Path) -> bool:
+    try:
+        with p.open("rb") as f:
+            magic = f.read(4)
+    except OSError:
+        return False
+    return magic in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca")
+
+
+def notarize_macos(dmg: Path, identity: str) -> None:
+    """Have Apple notarize the disk image and staple the ticket, so it opens with no warning,
+    even offline. Needs APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD (an app-specific password)."""
+    run("codesign", "--force", "--timestamp", "--sign", identity, str(dmg))
+    creds = {k: os.environ.get(k, "").strip() for k in ("APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_PASSWORD")}
+    if not all(creds.values()):
+        print("Signed with a Developer ID but not notarized (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD not set).")
+        return
+    print("+ xcrun notarytool submit ... --wait")
+    subprocess.run(["xcrun", "notarytool", "submit", str(dmg), "--apple-id", creds["APPLE_ID"],
+                    "--team-id", creds["APPLE_TEAM_ID"], "--password", creds["APPLE_APP_PASSWORD"],
+                    "--wait", "--timeout", "30m"], check=True)
+    run("xcrun", "stapler", "staple", str(dmg))
+    run("spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "-vv", str(dmg))
+
+
 def package_macos() -> Path:
     app = DIST / "O3in.app"
-    # Ad-hoc signature so Apple Silicon will run it. For public releases, sign with a
-    # Developer ID and notarize instead (see README).
-    run("codesign", "--force", "--deep", "--sign", "-", str(app))
+    identity = sign_macos(app)
     stage = BUILD / "dmg"
     shutil.rmtree(stage, ignore_errors=True)
     stage.mkdir(parents=True)
@@ -54,6 +101,8 @@ def package_macos() -> Path:
     out.unlink(missing_ok=True)
     run("hdiutil", "create", "-volname", "O3in", "-srcfolder", str(stage), "-fs", "HFS+",
         "-format", "ULMO", "-ov", str(out))
+    if identity:
+        notarize_macos(out, identity)
     return out
 
 
