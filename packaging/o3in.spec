@@ -33,7 +33,8 @@ if sys.platform.startswith("linux"):
     # libgirepository-1.0 is kept too: newer distributions (Debian 13, Fedora 42) ship only version 2,
     # which the bundled PyGObject can't use. It reads the system's GTK/WebKit type libraries.
     KEEP = re.compile(r"^lib(python3|ssl|crypto|ffi|z|bz2|lzma|expat|sqlite3|mpdec|uuid|readline|ncursesw|tinfo|crypt|girepository-1\.0)\b")
-    DROP_DATA = ("share/", "gi_typelibs/", "gio_modules/", "lib/gdk-pixbuf/", "etc/")
+    # gi_typelibs/ stays: O3in uses them only where the system has none (see runtime.add_system_typelibs).
+    DROP_DATA = ("share/", "gio_modules/", "lib/gdk-pixbuf/", "etc/")
     a.binaries = [b for b in a.binaries if "/" in b[0] or not b[0].startswith("lib") or KEEP.match(b[0])]
     a.binaries = [b for b in a.binaries if not b[0].startswith(("gio_modules/", "lib/gdk-pixbuf/"))]
     a.datas = [d for d in a.datas if not d[0].startswith(DROP_DATA)]

@@ -70,12 +70,15 @@ TYPELIB_DIRS = ("/usr/lib/x86_64-linux-gnu/girepository-1.0", "/usr/lib64/girepo
                 "/usr/lib/girepository-1.0", "/usr/local/lib/girepository-1.0")
 
 
-def add_system_typelibs(env: dict | None = None, dirs=TYPELIB_DIRS) -> None:
+def add_system_typelibs(env: dict | None = None, dirs=TYPELIB_DIRS, fallback: Path | None = None) -> None:
     """The app carries its own libgirepository (newer distributions no longer install it), which
-    only knows Debian's folder; list every system folder so it finds WebKit and GTK anywhere."""
+    only knows Debian's folder; list every system folder so it finds WebKit and GTK anywhere.
+    The app's own type libraries come last, only for ones the system lacks (a minimal Fedora,
+    for example, has no cairo-1.0)."""
     env = os.environ if env is None else env
     current = [p for p in env.get("GI_TYPELIB_PATH", "").split(os.pathsep) if p]
-    extra = [d for d in dirs if d not in current and os.path.isdir(d)]
+    extra = [d for d in [*dirs, str(fallback) if fallback else ""]
+             if d and d not in current and os.path.isdir(d)]
     if current or extra:
         env["GI_TYPELIB_PATH"] = os.pathsep.join(current + extra)
 
@@ -84,7 +87,7 @@ def prepare_environment() -> None:
     """Put the tool folders on PATH so O3in, yt-dlp and gallery-dl all find the same ffmpeg."""
     if frozen() and sys.platform.startswith("linux"):
         use_system_libraries()
-        add_system_typelibs()
+        add_system_typelibs(fallback=bundle_dir() / "gi_typelibs")
     current = os.environ.get("PATH", "").split(os.pathsep)
     extra = [str(d) for d in tool_dirs() if str(d) not in current]
     if extra:

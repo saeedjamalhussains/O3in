@@ -676,3 +676,7 @@ def test_linux_app_lists_system_typelib_folders(tmp_path):
     env = {}
     runtime.add_system_typelibs(env, (str(missing),))
     assert env == {}
+    own = tmp_path / "own"; own.mkdir()  # the app's copies go after every system folder
+    env = {}
+    runtime.add_system_typelibs(env, (str(debian), str(fedora)), fallback=own)
+    assert env["GI_TYPELIB_PATH"] == os.pathsep.join([str(debian), str(fedora), str(own)])
