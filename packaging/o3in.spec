@@ -38,6 +38,22 @@ if sys.platform.startswith("linux"):
     a.binaries = [b for b in a.binaries if "/" in b[0] or not b[0].startswith("lib") or KEEP.match(b[0])]
     a.binaries = [b for b in a.binaries if not b[0].startswith(("gio_modules/", "lib/gdk-pixbuf/"))]
     a.datas = [d for d in a.datas if not d[0].startswith(DROP_DATA)]
+    # GTK's type libraries refer to these basic ones. Distributions ship them in one package
+    # (Debian: gir1.2-freedesktop, Fedora: gobject-introspection) that minimal installs lack, so
+    # carry them as a fallback too.
+    FREEDESKTOP = ("cairo-1.0", "fontconfig-2.0", "freetype2-2.0", "xlib-2.0", "xfixes-4.0", "xft-2.0",
+                   "xrandr-1.3", "DBus-1.0", "DBusGLib-1.0", "GL-1.0", "Vulkan-1.0", "libxml2-2.0", "win32-1.0")
+    have = {Path(d[0]).name for d in a.datas if d[0].startswith("gi_typelibs/")}
+    for folder in ("/usr/lib/x86_64-linux-gnu/girepository-1.0", "/usr/lib/aarch64-linux-gnu/girepository-1.0",
+                   "/usr/lib64/girepository-1.0", "/usr/lib/girepository-1.0"):
+        for n in FREEDESKTOP:
+            f = Path(folder) / f"{n}.typelib"
+            if f.is_file() and f.name not in have:
+                a.datas.append((f"gi_typelibs/{f.name}", str(f), "DATA"))
+                have.add(f.name)
+    missing = [n for n in ("cairo-1.0", "freetype2-2.0", "fontconfig-2.0", "xlib-2.0") if f"{n}.typelib" not in have]
+    if missing:
+        raise SystemExit(f"Install gir1.2-freedesktop on the build machine (missing: {', '.join(missing)}).")
 
 version_info = None
 if sys.platform == "win32":
