@@ -638,3 +638,23 @@ def test_gallerydl_child_output_is_utf8(monkeypatch):
     monkeypatch.setattr(gallerydl.subprocess, "run", lambda cmd, **kw: seen.update(kw) or sp.CompletedProcess(cmd, 0, "", ""))
     gallerydl.GalleryDlAdapter()._run(["--version"])
     assert seen["encoding"] == "utf-8" and seen["env"]["PYTHONIOENCODING"] == "utf-8"
+
+
+def test_linux_app_hands_library_paths_back_to_the_system():
+    from o3in import runtime
+    b = Path("/opt/o3in/_internal")
+    env = {"LD_LIBRARY_PATH": f"{b}", "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
+           "GI_TYPELIB_PATH": f"{b}/gi_typelibs", "GTK_DATA_PREFIX": str(b),
+           "XDG_DATA_DIRS": f"{b}/share:/usr/share", "PATH": f"{b}/bin:/usr/bin"}
+    runtime.use_system_libraries(env, b)
+    assert env == {"LD_LIBRARY_PATH": "/usr/local/lib", "XDG_DATA_DIRS": "/usr/share",
+                   "PATH": f"{b}/bin:/usr/bin"}  # PATH keeps the bundled ffmpeg
+    env = {"LD_LIBRARY_PATH": str(b)}
+    runtime.use_system_libraries(env, b)
+    assert env == {}
+
+
+def test_app_dispatches_window_check(monkeypatch):
+    from o3in import app, runtime
+    monkeypatch.setattr(runtime, "check_window", lambda: 7)
+    assert app.main([runtime.CHECK_WINDOW_FLAG]) == 7

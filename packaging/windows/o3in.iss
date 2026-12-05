@@ -23,6 +23,18 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Name and version in the installer's Properties (helps Windows and antivirus tools identify it).
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName=O3in
+VersionInfoDescription=O3in installer
+VersionInfoCompany=O3in contributors
+VersionInfoCopyright=GPL-3.0-or-later
+; Close a running O3in before updating it.
+CloseApplications=force
+#ifdef SignTool
+SignTool={#SignTool}
+SignedUninstaller=yes
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked

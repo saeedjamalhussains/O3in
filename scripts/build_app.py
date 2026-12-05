@@ -106,8 +106,44 @@ def package_macos() -> Path:
     return out
 
 
+def windows_sign_args() -> list[str] | None:
+    """signtool arguments when a code-signing certificate is configured, otherwise None.
+    Either a .pfx certificate (WINDOWS_CERT_FILE + WINDOWS_CERT_PASSWORD) or Azure Trusted
+    Signing (TRUSTED_SIGNING_DLIB + TRUSTED_SIGNING_METADATA, with the AZURE_* login variables)."""
+    env = os.environ
+    if env.get("WINDOWS_CERT_FILE"):
+        how = ["/f", env["WINDOWS_CERT_FILE"], "/p", env.get("WINDOWS_CERT_PASSWORD", "")]
+        stamp = "http://timestamp.digicert.com"
+    elif env.get("TRUSTED_SIGNING_DLIB") and env.get("TRUSTED_SIGNING_METADATA"):
+        how = ["/dlib", env["TRUSTED_SIGNING_DLIB"], "/dmdf", env["TRUSTED_SIGNING_METADATA"]]
+        stamp = "http://timestamp.acs.microsoft.com"
+    else:
+        return None
+    return ["sign", "/fd", "sha256", "/tr", stamp, "/td", "sha256", "/d", "O3in",
+            "/du", "https://github.com/saeedjamalhussains/O3in", *how]
+
+
+def signtool() -> str:
+    found = shutil.which("signtool") or next(iter(sorted(
+        Path("C:/Program Files (x86)/Windows Kits/10/bin").glob("10.*/x64/signtool.exe"), reverse=True)), None)
+    if not found:
+        raise SystemExit("A signing certificate is configured but signtool.exe wasn't found (Windows SDK).")
+    return str(found)
+
+
+def sign_windows(files: list[Path], args: list[str]) -> None:
+    print(f"+ signtool sign ... {' '.join(f.name for f in files)}")  # args hold the certificate password
+    subprocess.run([signtool(), *args, *map(str, files)], check=True)
+    subprocess.run([signtool(), "verify", "/pa", *map(str, files)], check=True)
+
+
 def package_windows() -> list[Path]:
     folder = DIST / "O3in"
+    sign = windows_sign_args()
+    if sign:
+        sign_windows([folder / "O3in.exe"], sign)
+    else:
+        print("Not code-signed: Windows SmartScreen will ask people to confirm the first run (see README).")
     portable = RELEASE / "O3in-Windows-Portable.zip"
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in folder.rglob("*"):
@@ -115,8 +151,13 @@ def package_windows() -> list[Path]:
     outs = [portable]
     iscc = shutil.which("iscc") or next((str(p) for p in Path("C:/Program Files (x86)").glob("Inno Setup*/ISCC.exe")), None)
     if iscc:
-        run(iscc, f"/DAppVersion={__version__}", f"/DSourceDir={folder}", f"/DOutputDir={RELEASE}",
-            "/DOutputName=O3in-Windows-Setup", str(ROOT / "packaging" / "windows" / "o3in.iss"))
+        defines = [f"/DAppVersion={__version__}", f"/DSourceDir={folder}", f"/DOutputDir={RELEASE}",
+                   "/DOutputName=O3in-Windows-Setup"]
+        if sign:  # Inno Setup signs both the installer and the uninstaller it writes
+            cmd = subprocess.list2cmdline([signtool(), *sign]).replace('"', "$q") + " $f"
+            defines += ["/DSignTool=o3insign", f"/So3insign={cmd}"]
+        print(f"+ {iscc} {' '.join(defines[:4])} ...")
+        subprocess.run([iscc, *defines, str(ROOT / "packaging" / "windows" / "o3in.iss")], check=True)
         outs.append(RELEASE / "O3in-Windows-Setup.exe")
     else:
         print("Inno Setup not found: made the portable .zip only.")

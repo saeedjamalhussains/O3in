@@ -35,12 +35,59 @@ def tool_dirs() -> list[Path]:
     return [d for d in dirs if str(d) and d.is_dir()]
 
 
+# Variables PyInstaller sets to point libraries at the app folder. On Linux the app uses the
+# system's own GTK/WebKit (they aren't bundled), and other programs O3in starts (the browser,
+# a file manager) must not load the app's libraries either.
+_BUNDLE_ENV = ("LD_LIBRARY_PATH", "GI_TYPELIB_PATH", "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR",
+               "GTK_DATA_PREFIX", "GTK_EXE_PREFIX", "GTK_PATH", "GIO_MODULE_DIR", "GSETTINGS_SCHEMA_DIR",
+               "XDG_DATA_DIRS", "FONTCONFIG_FILE", "FONTCONFIG_PATH")
+
+# Release checks run the app with this flag to confirm the window engine loads.
+CHECK_WINDOW_FLAG = "--o3in-check-window"
+
+
+def use_system_libraries(env: dict | None = None, bundle: Path | None = None) -> None:
+    """Remove the app folder from library search variables (Linux app only)."""
+    env = os.environ if env is None else env
+    bundle = bundle or bundle_dir()
+    if bundle is None:
+        return
+    if "LD_LIBRARY_PATH_ORIG" in env:  # what the person had before the app started
+        env["LD_LIBRARY_PATH"] = env.pop("LD_LIBRARY_PATH_ORIG")
+    root = str(bundle)
+    for name in _BUNDLE_ENV:
+        if name not in env:
+            continue
+        kept = [p for p in env[name].split(os.pathsep) if p and not p.startswith(root)]
+        if kept:
+            env[name] = os.pathsep.join(kept)
+        else:
+            del env[name]
+
+
 def prepare_environment() -> None:
     """Put the tool folders on PATH so O3in, yt-dlp and gallery-dl all find the same ffmpeg."""
+    if frozen() and sys.platform.startswith("linux"):
+        use_system_libraries()
     current = os.environ.get("PATH", "").split(os.pathsep)
     extra = [str(d) for d in tool_dirs() if str(d) not in current]
     if extra:
         os.environ["PATH"] = os.pathsep.join(extra + [p for p in current if p])
+
+
+def check_window() -> int:
+    """Entry point for CHECK_WINDOW_FLAG: load this system's window engine and report it
+    (used by the release checks; does not open a window)."""
+    prepare_environment()
+    try:
+        import importlib
+        # (not `from webview import guilib`: the package has a variable of that name, set to None)
+        lib = importlib.import_module("webview.guilib").initialize()
+    except Exception as e:
+        print(f"window: unavailable ({type(e).__name__}: {e})")
+        return 1
+    print(f"window: ok ({getattr(lib, '__name__', lib)})")
+    return 0
 
 
 def no_window() -> dict:

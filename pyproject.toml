@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "o3in"
-version = "0.1.0"
+version = "0.1.2"
 description = "A privacy-first, zero-downgrade media downloader and archiver."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 dependencies = [
     "yt-dlp>=2025.1.1",
     "gallery-dl>=1.28",

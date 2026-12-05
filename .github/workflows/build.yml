@@ -67,16 +67,56 @@ jobs:
           security create-keychain -p "$kcpass" "$kc"
           security set-keychain-settings -lut 21600 "$kc"
           security unlock-keychain -p "$kcpass" "$kc"
-          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          if ! security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign; then
+            rm -f "$RUNNER_TEMP/cert.p12"
+            echo "::warning::MACOS_CERTIFICATE couldn't be imported (not a .p12, or wrong MACOS_CERTIFICATE_PASSWORD). Building with ad-hoc signing."
+            exit 0
+          fi
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpass" "$kc" >/dev/null
           security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
           rm -f "$RUNNER_TEMP/cert.p12"
           identity="$(security find-identity -v -p codesigning "$kc" | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')"
-          if [ -z "$identity" ]; then echo "::error::The certificate is not a 'Developer ID Application' certificate."; exit 1; fi
+          if [ -z "$identity" ]; then echo "::warning::MACOS_CERTIFICATE isn't a 'Developer ID Application' certificate. Building with ad-hoc signing."; exit 0; fi
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      # Optional: Windows code signing, so SmartScreen shows a named publisher. Either a .pfx
+      # certificate or Azure Trusted Signing; without either the app is unsigned (see README).
+      - name: Windows signing certificate
+        id: winsign
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+        run: |
+          if ($env:WINDOWS_CERTIFICATE) {
+            $pfx = Join-Path $env:RUNNER_TEMP "o3in-cert.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            "cert_file=$pfx" >> $env:GITHUB_OUTPUT
+          } elseif ($env:TRUSTED_SIGNING_ACCOUNT) {
+            $dir = Join-Path $env:RUNNER_TEMP "trusted-signing"
+            nuget install Microsoft.Trusted.Signing.Client -x -OutputDirectory $dir | Out-Null
+            $dlib = Get-ChildItem $dir -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+            $meta = Join-Path $env:RUNNER_TEMP "trusted-signing.json"
+            @{ Endpoint = $env:TRUSTED_SIGNING_ENDPOINT; CodeSigningAccountName = $env:TRUSTED_SIGNING_ACCOUNT;
+               CertificateProfileName = $env:TRUSTED_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $meta
+            "dlib=$($dlib.FullName)" >> $env:GITHUB_OUTPUT
+            "metadata=$meta" >> $env:GITHUB_OUTPUT
+          } else {
+            "No Windows signing secrets: the app is built unsigned."
+          }
 
       - name: Build app
         env:
+          WINDOWS_CERT_FILE: ${{ steps.winsign.outputs.cert_file }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          TRUSTED_SIGNING_DLIB: ${{ steps.winsign.outputs.dlib }}
+          TRUSTED_SIGNING_METADATA: ${{ steps.winsign.outputs.metadata }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           MACOS_SIGN_IDENTITY: ${{ steps.macsign.outputs.identity }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -93,6 +133,22 @@ jobs:
           esac
           "$app" doctor
           "$app" --o3in-gallery-dl --version
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -y xvfb >/dev/null
+            xvfb-run -a "$app" --o3in-check-window
+          else
+            "$app" --o3in-check-window
+          fi
+
+      # The Linux app uses each system's own GTK/WebKit, so make sure the window engine loads on
+      # other popular distributions too, not just the one it was built on.
+      - name: Linux distributions
+        if: runner.os == 'Linux'
+        run: |
+          check() { docker run --rm -v "$PWD/dist/o3in:/app:ro" "$1" sh -c "( $2 ) >/dev/null 2>&1 && /app/o3in doctor && xvfb-run -a /app/o3in --o3in-check-window" || { echo "::error::O3in failed on $1"; exit 1; }; }
+          check ubuntu:24.04 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
+          check debian:13 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
+          check fedora:42 "dnf install -y webkit2gtk4.1 gobject-introspection xorg-x11-server-Xvfb xorg-x11-xauth which"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -111,6 +167,22 @@ jobs:
         with:
           path: release
           merge-multiple: true
+      # Checksums for every download, so anyone can confirm a file is exactly what was built here.
+      # With a GPG key in the secrets, the checksum list is signed too.
+      - name: Checksums
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          cd release
+          sha256sum O3in-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if [ -n "$GPG_PRIVATE_KEY" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign SHA256SUMS.txt
+            rm -rf "$GNUPGHOME"
+          fi
       - uses: softprops/action-gh-release@v2
         with:
           make_latest: true

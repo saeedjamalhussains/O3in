@@ -3,6 +3,7 @@ Type=Application
 Name=O3in
 GenericName=Media downloader
 Comment=Privacy-first, zero-downgrade media downloader and archiver
+TryExec=o3in
 Exec=o3in
 Icon=o3in
 Terminal=false

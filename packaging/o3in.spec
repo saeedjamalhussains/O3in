@@ -1,6 +1,7 @@
 # PyInstaller recipe for the O3in desktop app (macOS .app, Windows and Linux folders).
 # Build with:  python scripts/build_app.py   (it fetches nothing; put ffmpeg/ffprobe in
 # packaging/bin first to bundle them, otherwise the app uses an ffmpeg already installed).
+import re
 import sys
 from pathlib import Path
 
@@ -25,6 +26,37 @@ a = Analysis(
     noarchive=False,
     optimize=1,
 )
+if sys.platform.startswith("linux"):
+    # Use the system's own GTK, WebKit, fonts and icon themes. Bundling GTK/GLib from the build
+    # machine (but not WebKit, which can't be bundled) mixes library versions and can crash the
+    # window on newer distributions. Keep only what Python itself needs.
+    KEEP = re.compile(r"^lib(python3|ssl|crypto|ffi|z|bz2|lzma|expat|sqlite3|mpdec|uuid|readline|ncursesw|tinfo|crypt)\b")
+    DROP_DATA = ("share/", "gi_typelibs/", "gio_modules/", "lib/gdk-pixbuf/", "etc/")
+    a.binaries = [b for b in a.binaries if "/" in b[0] or not b[0].startswith("lib") or KEEP.match(b[0])]
+    a.binaries = [b for b in a.binaries if not b[0].startswith(("gio_modules/", "lib/gdk-pixbuf/"))]
+    a.datas = [d for d in a.datas if not d[0].startswith(DROP_DATA)]
+
+version_info = None
+if sys.platform == "win32":
+    # Name, publisher and version in the .exe's Properties; Windows and antivirus tools trust
+    # an executable that says what it is more than an anonymous one.
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct,
+                                                      StringTable, VarFileInfo, VarStruct, VSVersionInfo)
+    nums = tuple(([int(n) for n in re.findall(r"\d+", __version__)] + [0, 0, 0, 0])[:4])
+    version_info = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=nums, prodvers=nums),
+        kids=[StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "O3in contributors"),
+            StringStruct("FileDescription", "O3in media downloader"),
+            StringStruct("FileVersion", __version__),
+            StringStruct("InternalName", "O3in"),
+            StringStruct("LegalCopyright", "GPL-3.0-or-later"),
+            StringStruct("OriginalFilename", "O3in.exe"),
+            StringStruct("ProductName", "O3in"),
+            StringStruct("ProductVersion", __version__),
+        ])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])],
+    )
+
 pyz = PYZ(a.pure)
 name = "o3in" if sys.platform.startswith("linux") else "O3in"
 exe = EXE(
@@ -36,6 +68,7 @@ exe = EXE(
     upx=False,
     strip=sys.platform.startswith("linux"),
     argv_emulation=False,
+    version=version_info,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name=name, upx=False, strip=sys.platform.startswith("linux"))
 

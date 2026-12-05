@@ -52,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     runtime.ensure_std_streams()
     if argv[:1] == [runtime.GALLERY_DL_FLAG]:
         return runtime.run_gallery_dl(argv[1:])
+    if argv[:1] == [runtime.CHECK_WINDOW_FLAG]:
+        return runtime.check_window()
     if argv[:1] in (["--version"], ["-V"]):
         print(f"O3in {__version__}")
         return 0
