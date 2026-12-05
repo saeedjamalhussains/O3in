@@ -164,9 +164,10 @@ class SigninCheck:
     status: str  # "ok" | "not_signed_in" | "error"
     message: str
     detail: str | None = None
+    fix: str | None = None  # "full_disk_access": the interface offers to open that setting
 
     def to_dict(self) -> dict:
-        return {"status": self.status, "message": self.message, "detail": self.detail}
+        return {"status": self.status, "message": self.message, "detail": self.detail, "fix": self.fix}
 
 
 # Where each browser keeps its data on macOS (used to tell "macOS blocked us" apart from other failures).
@@ -215,12 +216,28 @@ def macos_blocked(browser: str) -> bool:
 def blocked_help(browser: str) -> str:
     app = host_app()
     if app == "O3in":
-        return (f"macOS is blocking O3in from reading {browser_name(browser)}'s data. To allow it, open "
-                "System Settings → Privacy & Security → Full Disk Access, turn on O3in (use + to add it from "
-                "Applications if it isn't listed), then quit and reopen O3in.")
+        return (f"macOS is blocking O3in from reading {browser_name(browser)}'s data. Open Full Disk Access, "
+                "turn on O3in (use + to add it from Applications if it isn't listed), then quit and reopen O3in. "
+                "If O3in is already on, select it, remove it with −, and add it again: macOS needs this after "
+                "each O3in update.")
     return (f"macOS is blocking {app} (which is running O3in) from reading {browser_name(browser)}'s data. "
             f"To allow it, open System Settings → Privacy & Security → Full Disk Access, turn on {app}, "
             f"then quit and reopen {app} and start O3in again.")
+
+
+# The settings pages O3in may open for the person (fixed addresses, nothing taken from a request).
+SETTINGS_PAGES = {
+    "full_disk_access": "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+}
+
+
+def open_settings(page: str) -> bool:
+    """Open a macOS System Settings page, e.g. Full Disk Access, so the person can allow O3in."""
+    url = SETTINGS_PAGES.get(page)
+    if sys.platform != "darwin" or not url:
+        return False
+    import subprocess
+    return subprocess.run(["open", url], capture_output=True, timeout=10).returncode == 0
 
 
 def unreadable_help(browser: str) -> str:
@@ -249,7 +266,8 @@ def check(platform: str, browser: str) -> SigninCheck:
 
     if macos_blocked(browser):
         return SigninCheck("error", f"O3in couldn't read your {bname} sign-in. {blocked_help(browser)}",
-                           detail=f"PermissionError: macOS denied access to ~/{_MAC_DATA[browser]}")
+                           detail=f"PermissionError: macOS denied access to ~/{_MAC_DATA[browser]}",
+                           fix="full_disk_access")
     with _CACHE_LOCK:
         _CACHE.pop((platform, browser), None)  # a check always reads fresh
     try:

@@ -339,6 +339,15 @@ function actionLabel(c) {
 }
 
 /* ---------- sign-in ---------- */
+// A button that opens the macOS setting a message asks for (only fixed pages, chosen by the server).
+const FIXES = { full_disk_access: "Open Full Disk Access settings" };
+function fixButton(fix) { return FIXES[fix] ? `<div style="margin-top:8px"><button class="btn" type="button" data-fix="${esc(fix)}">${FIXES[fix]}</button></div>` : ""; }
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-fix]"); if (!b) return;
+  b.disabled = true;
+  try { await api("/api/open-settings", { page: b.dataset.fix }); b.textContent = "Opened: turn on O3in, then quit and reopen O3in"; }
+  catch { b.disabled = false; }
+});
 async function loadSigninState() { try { S.signin = await api("/api/signin"); } catch {} return S.signin; }
 function signinPanel(E) {
   const p = (S.signin?.platforms || []).find(x => x.id === E.platform) || { name: E.platform_name, url: "#" };
@@ -357,7 +366,7 @@ function signinPanel(E) {
         <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(p.name)} ↗</a></div></li>
       <li><span class="n">2</span><div><button class="primary" type="button" id="useSignin">${again ? "Check again and retry" : `Use my ${esc(p.name)} sign-in`}</button>
         ${again ? `<button class="btn-q" type="button" id="offSignin">Stop using sign-in</button>` : ""}
-        ${m ? `<p class="${m.ok ? "note-ok" : "note-warn"}" style="margin:8px 0 0;font-size:14px">${esc(m.text)}</p>` : ""}</div></li>
+        ${m ? `<p class="${m.ok ? "note-ok" : "note-warn"}" style="margin:8px 0 0;font-size:14px">${esc(m.text)}</p>${fixButton(m.fix)}` : ""}</div></li>
     </ol>
     <p class="fine">O3in reads your ${esc(p.name)} sign-in from ${esc(bname)}${again ? "" : ", your default browser,"} on this computer only, and uses it only for ${esc(p.name)}. It never asks for or stores your password.${macNote} Logged in with a different browser? <a href="#" data-go-signin style="color:var(--accent)">Change it in Sign-ins</a>.</p>
   </div>`;
@@ -373,7 +382,7 @@ function wireSignin(E) {
       const r = await api("/api/signin", { platform: E.platform, browser });
       S.signin = r;
       if (r.check.status === "ok") { S.sMsg = null; analyse(S.url); }
-      else { S.sMsg = { ok: false, text: r.check.message }; render(); }
+      else { S.sMsg = { ok: false, text: r.check.message, fix: r.check.fix }; render(); }
     } catch (e) { S.sMsg = { ok: false, text: e.message }; render(); }
   };
   const off = $("#offSignin");
@@ -393,13 +402,13 @@ async function loadSignins() {
       ${p.browser ? `<button class="btn-q" type="button" data-off>Turn off</button>` : ""}
       <a class="btn-q" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(p.name)} ↗</a>
     </div>
-    ${SMSG[p.id] ? `<div class="msg ${SMSG[p.id].ok ? "note-ok" : "note-warn"}">${esc(SMSG[p.id].text)}</div>` : ""}
+    ${SMSG[p.id] ? `<div class="msg ${SMSG[p.id].ok ? "note-ok" : "note-warn"}">${esc(SMSG[p.id].text)}${fixButton(SMSG[p.id].fix)}</div>` : ""}
   </div>`).join("");
   $("#signins").querySelectorAll(".srow").forEach(row => {
     const pid = row.dataset.p, on = row.querySelector("[data-on]"), off = row.querySelector("[data-off]");
     if (on) on.onclick = async () => {
       on.disabled = true; on.textContent = "Checking…";
-      try { const r = await api("/api/signin", { platform: pid, browser: row.querySelector("select").value }); S.signin = r; SMSG[pid] = { ok: r.check.status === "ok", text: r.check.message }; }
+      try { const r = await api("/api/signin", { platform: pid, browser: row.querySelector("select").value }); S.signin = r; SMSG[pid] = { ok: r.check.status === "ok", text: r.check.message, fix: r.check.fix }; }
       catch (e) { SMSG[pid] = { ok: false, text: e.message }; }
       loadSignins();
     };
@@ -422,7 +431,7 @@ function render() {
     const help = E.reason === "rate_limited" ? "This usually clears up on its own after a few minutes." : "";
     const retry = ["rate_limited","unsupported","missing_tool","error"].includes(E.reason);
     st.innerHTML = `<div class="card"><div class="section" style="border:0">
-      <div class="alert"><b>${esc(title)}</b><br>${esc(E.message)}</div>
+      <div class="alert"><b>${esc(title)}</b><br>${esc(E.message)}</div>${fixButton(E.fix)}
       ${help ? `<p class="sub" style="margin:10px 0 0">${esc(help)}</p>` : ""}
       ${E.can_sign_in ? signinPanel(E) : ""}
       ${E.detail ? `<details class="more" style="margin-top:10px"><summary>Technical details</summary><p class="sub" style="margin:6px 0 0;word-break:break-word">${esc(E.detail)}</p></details>` : ""}

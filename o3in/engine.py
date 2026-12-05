@@ -35,6 +35,8 @@ class EngineError(Exception):
                      browser=self.browser, browser_name=signin.browser_name(self.browser) or None,
                      can_sign_in=self.platform in signin.PLATFORMS and (
                          self.reason in access.NEEDS_SIGNIN or self.reason == "signin_failed"))
+            if self.reason == "signin_failed" and self.browser and signin.macos_blocked(self.browser):
+                d["fix"] = "full_disk_access"
         return d
 
 

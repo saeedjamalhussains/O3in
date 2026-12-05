@@ -680,3 +680,26 @@ def test_linux_app_lists_system_typelib_folders(tmp_path):
     env = {}
     runtime.add_system_typelibs(env, (str(debian), str(fedora)), fallback=own)
     assert env["GI_TYPELIB_PATH"] == os.pathsep.join([str(debian), str(fedora), str(own)])
+
+
+def test_only_known_settings_pages_open(monkeypatch):
+    import subprocess
+    from o3in import signin
+    calls = []
+    monkeypatch.setattr(signin.sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert signin.open_settings("full_disk_access") is True
+    assert calls == [["open", signin.SETTINGS_PAGES["full_disk_access"]]]
+    assert signin.open_settings("https://example.com") is False  # never anything from a request
+    assert signin.open_settings("") is False and len(calls) == 1
+    monkeypatch.setattr(signin.sys, "platform", "linux")
+    assert signin.open_settings("full_disk_access") is False
+
+
+def test_blocked_signin_offers_full_disk_access(monkeypatch):
+    from o3in import signin
+    monkeypatch.setattr(signin, "macos_blocked", lambda b: True)
+    monkeypatch.setattr(signin, "host_app", lambda: "O3in")
+    r = signin.check("instagram", "brave").to_dict()
+    assert r["status"] == "error" and r["fix"] == "full_disk_access"
+    assert "remove it with −, and add it again" in r["message"]

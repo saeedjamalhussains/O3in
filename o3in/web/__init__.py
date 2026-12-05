@@ -247,6 +247,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                     return self._send(200, {"jobs": jobs})
                 if path == "/api/signin":
                     return self._send(200, set_signin(str(body.get("platform", "")), body.get("browser") or None))
+                if path == "/api/open-settings":  # only the fixed pages in signin.SETTINGS_PAGES
+                    return self._send(200, {"ok": signin.open_settings(str(body.get("page", "")))})
                 if path == "/api/pause":
                     queue.pause(); return self._send(200, {"paused": True})
                 if path == "/api/resume":
