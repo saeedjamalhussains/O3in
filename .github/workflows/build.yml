@@ -148,7 +148,7 @@ jobs:
           check() { docker run --rm -v "$PWD/dist/o3in:/app:ro" "$1" sh -c "( $2 ) >/dev/null 2>&1 && /app/o3in doctor && xvfb-run -a /app/o3in --o3in-check-window" || { echo "::error::O3in failed on $1"; exit 1; }; }
           check ubuntu:24.04 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
           check debian:13 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
-          check fedora:42 "dnf install -y webkit2gtk4.1 gobject-introspection xorg-x11-server-Xvfb xorg-x11-xauth which"
+          check fedora:42 "dnf install -y webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth which"
 
       - uses: actions/upload-artifact@v4
         with:

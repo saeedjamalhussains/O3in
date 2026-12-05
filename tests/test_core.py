@@ -641,14 +641,16 @@ def test_gallerydl_child_output_is_utf8(monkeypatch):
 
 
 def test_linux_app_hands_library_paths_back_to_the_system():
+    import os
     from o3in import runtime
     b = Path("/opt/o3in/_internal")
+    join = os.pathsep.join  # ':' on Linux; the test also runs on Windows (';')
     env = {"LD_LIBRARY_PATH": f"{b}", "LD_LIBRARY_PATH_ORIG": "/usr/local/lib",
            "GI_TYPELIB_PATH": f"{b}/gi_typelibs", "GTK_DATA_PREFIX": str(b),
-           "XDG_DATA_DIRS": f"{b}/share:/usr/share", "PATH": f"{b}/bin:/usr/bin"}
+           "XDG_DATA_DIRS": join([f"{b}/share", "/usr/share"]), "PATH": join([f"{b}/bin", "/usr/bin"])}
     runtime.use_system_libraries(env, b)
     assert env == {"LD_LIBRARY_PATH": "/usr/local/lib", "XDG_DATA_DIRS": "/usr/share",
-                   "PATH": f"{b}/bin:/usr/bin"}  # PATH keeps the bundled ffmpeg
+                   "PATH": join([f"{b}/bin", "/usr/bin"])}  # PATH keeps the bundled ffmpeg
     env = {"LD_LIBRARY_PATH": str(b)}
     runtime.use_system_libraries(env, b)
     assert env == {}
@@ -658,3 +660,19 @@ def test_app_dispatches_window_check(monkeypatch):
     from o3in import app, runtime
     monkeypatch.setattr(runtime, "check_window", lambda: 7)
     assert app.main([runtime.CHECK_WINDOW_FLAG]) == 7
+
+
+def test_linux_app_lists_system_typelib_folders(tmp_path):
+    import os
+    from o3in import runtime
+    debian, fedora, missing = tmp_path / "deb", tmp_path / "fed", tmp_path / "none"
+    debian.mkdir(); fedora.mkdir()
+    env = {}
+    runtime.add_system_typelibs(env, (str(debian), str(fedora), str(missing)))
+    assert env["GI_TYPELIB_PATH"] == os.pathsep.join([str(debian), str(fedora)])
+    env = {"GI_TYPELIB_PATH": "/mine"}  # a folder the person set stays first
+    runtime.add_system_typelibs(env, (str(fedora),))
+    assert env["GI_TYPELIB_PATH"] == os.pathsep.join(["/mine", str(fedora)])
+    env = {}
+    runtime.add_system_typelibs(env, (str(missing),))
+    assert env == {}
