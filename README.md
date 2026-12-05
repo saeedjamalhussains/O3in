@@ -100,6 +100,8 @@ O3in uses this software from other people. Each part keeps its own licence:
 | Software | What it does in O3in | Licence |
 |---|---|---|
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Gets videos from websites | Unlicense |
+| [yt-dlp-ejs](https://github.com/yt-dlp/ejs) | Solves YouTube's JavaScript checks | Unlicense, MIT, ISC |
+| [Deno](https://deno.com) | Runs that JavaScript on your computer | MIT |
 | [gallery-dl](https://github.com/mikf/gallery-dl) | Gets photos, stories and posts | GPL-2.0 |
 | [FFmpeg](https://ffmpeg.org) | Joins video and sound without change | GPL |
 | [Python](https://www.python.org) | Runs O3in | PSF License |

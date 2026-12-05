@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from .. import merge, signin
+from .. import runtime, merge, signin
 from ..quality import from_ytdlp
 from .base import Adapter, AdapterError, BrowserFor, DownloadRequest, MediaItem, PostInfo, ProgressFn
 
@@ -72,6 +72,17 @@ NO_REUSE = {"youtube"}
 ANON_KEY = "o3in_anonymous"  # set on posts analysed without the sign-in; downloads match it
 _NO_STREAMS = ("requested format is not available", "only images are available", "no video formats found")
 _SIGNIN_UNREADABLE = ("cookies database",)  # from _ydl when the browser's cookies can't be read
+# The platform rejected the signed-in request itself: YouTube's bot check when the borrowed browser
+# sign-in is stale or rotated, expired cookies, refused stream links. A public post still works
+# without the sign-in, so these retry anonymously (anything really private fails there too).
+_SIGNIN_REJECTED = ("not a bot", "cookies are no longer valid", "http error 403", "sign in", "log in", "login")
+_FALLBACK = _NO_STREAMS + _SIGNIN_UNREADABLE + _SIGNIN_REJECTED
+PUBLIC_COPY_NOTE = "Saved the public version: your sign-in didn't work for this video."
+
+
+def _should_fall_back(e: Exception) -> bool:
+    t = str(e).lower()
+    return any(m in t for m in _FALLBACK)
 
 
 def _has_streams(post: PostInfo) -> bool:
@@ -100,7 +111,11 @@ class YtDlpAdapter(Adapter):
                 # Never use saved passwords or cookie files; only the browser sign-in
                 # the person explicitly turned on for this platform.
                 "cookiefile": None, "cookiesfrombrowser": None, "usenetrc": False,
-                "username": None, "password": None}
+                "username": None, "password": None,
+                # Run YouTube's JavaScript with Deno (the app's own copy), using the solver from
+                # the installed yt-dlp-ejs package; never download code at run time.
+                "js_runtimes": {"deno": {"path": deno}} if (deno := runtime.deno_path()) else {"deno": {}},
+                "remote_components": []}
         return opts
 
     def _ydl(self, opts: dict, platform: str | None):
@@ -138,7 +153,7 @@ class YtDlpAdapter(Adapter):
                 return post
             first: Exception | PostInfo = post
         except AdapterError as e:
-            if not (signed_in and any(m in str(e).lower() for m in _NO_STREAMS + _SIGNIN_UNREADABLE)):
+            if not (signed_in and _should_fall_back(e)):
                 raise
             first = e
         # Signed in, but the platform served this account no downloadable streams (YouTube does
@@ -190,10 +205,24 @@ class YtDlpAdapter(Adapter):
         return Path(result["path"])
 
     def download(self, req: DownloadRequest, progress: ProgressFn | None = None) -> list[Path]:
+        anon = bool(req.post.raw.get(ANON_KEY))
+        try:
+            return self._download(req, progress, anon)
+        except AdapterError as e:
+            # Signed-in download refused (e.g. YouTube's bot check on a stale browser sign-in):
+            # a public video downloads fine without it, so try once more anonymously.
+            if anon or not self.browser_for(req.post.platform) or not _should_fall_back(e):
+                raise
+        files = self._download(req, progress, True)
+        for sel in req.selections.values():
+            if PUBLIC_COPY_NOTE not in sel.notes:
+                sel.notes.append(PUBLIC_COPY_NOTE)
+        return files
+
+    def _download(self, req: DownloadRequest, progress: ProgressFn | None, anon: bool) -> list[Path]:
         req.dest_dir.mkdir(parents=True, exist_ok=True)
         multi = len(req.post.items) > 1
         saved: list[Path] = []
-        anon = bool(req.post.raw.get(ANON_KEY))
         # Reuse the info from analyse (like --load-info-json) to skip a second round-trip. Not for
         # YouTube: its stream links only work in the session that fetched them.
         info = req.post.raw if req.post.raw and req.post.platform not in NO_REUSE else None

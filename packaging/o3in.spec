@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT))
@@ -13,15 +13,16 @@ from o3in import __version__  # noqa: E402
 
 ICONS = ROOT / "packaging" / "icons"
 BIN = ROOT / "packaging" / "bin"
-tools = [(str(p), "bin") for p in BIN.glob("*") if p.is_file() and p.name.split(".")[0] in ("ffmpeg", "ffprobe")]
+tools = [(str(p), "bin") for p in BIN.glob("*") if p.is_file() and p.name.split(".")[0] in ("ffmpeg", "ffprobe", "deno")]
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT)],
     binaries=tools,
-    datas=[(str(ROOT / "o3in" / "web" / "index.html"), "o3in/web")],
+    # yt-dlp's YouTube JavaScript solver (run with the bundled Deno).
+    datas=[(str(ROOT / "o3in" / "web" / "index.html"), "o3in/web")] + collect_data_files("yt_dlp_ejs"),
     # Both extractors load their site modules by name at run time.
-    hiddenimports=collect_submodules("yt_dlp") + collect_submodules("gallery_dl") + ["o3in.cli"],
+    hiddenimports=collect_submodules("yt_dlp") + collect_submodules("gallery_dl") + collect_submodules("yt_dlp_ejs") + ["o3in.cli"],
     excludes=["tkinter", "_tkinter", "pytest", "PIL", "numpy", "IPython", "setuptools", "pip"],
     noarchive=False,
     optimize=1,

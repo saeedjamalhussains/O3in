@@ -1,4 +1,4 @@
-"""Download static ffmpeg + ffprobe for this OS into packaging/bin, so the app can bundle them.
+"""Download static ffmpeg + ffprobe, and Deno, for this OS into packaging/bin, so the app can bundle them.
 
 Used by the release builds (CI). Local builds can skip it: the app then uses an ffmpeg
 that's already installed (Homebrew, winget, apt...).
@@ -7,6 +7,7 @@ Every download is checked against the SHA-256 checksum its publisher lists.
 Sources (GPL builds, matching O3in's GPL-3.0 licence):
   macOS          https://ffmpeg.martin-riedl.de  (static, arm64 / x86_64)
   Windows, Linux https://github.com/BtbN/FFmpeg-Builds  (static, x64)
+  Deno (MIT)     https://github.com/denoland/deno/releases  (yt-dlp runs YouTube's JavaScript with it)
 """
 
 import hashlib
@@ -70,9 +71,29 @@ def keep(name: str, data: bytes) -> None:
     print(f"  {out.relative_to(BIN.parent.parent)}  {len(data) / 1e6:.1f} MB")
 
 
+DENO_TARGETS = {("Darwin", "arm64"): "aarch64-apple-darwin", ("Darwin", "x86_64"): "x86_64-apple-darwin",
+                ("Windows", "amd64"): "x86_64-pc-windows-msvc", ("Linux", "x86_64"): "x86_64-unknown-linux-gnu",
+                ("Linux", "aarch64"): "aarch64-unknown-linux-gnu"}
+
+
+def fetch_deno(system: str, machine: str) -> None:
+    target = DENO_TARGETS.get((system, {"aarch64": "arm64"}.get(machine, machine) if system == "Darwin" else machine))
+    if not target:
+        raise SystemExit(f"No Deno build for {system} {machine}")
+    # Pin the release first, so the program and its checksum come from the same version.
+    tag = redirect_target("https://github.com/denoland/deno/releases/latest").rstrip("/").rsplit("/", 1)[-1]
+    base = f"https://github.com/denoland/deno/releases/download/{tag}/deno-{target}.zip"
+    print(f"  deno {tag}")
+    sha = fetch(base + ".sha256sum").decode().split()[0]
+    z = zipfile.ZipFile(io.BytesIO(fetch(base, sha)))
+    exe = "deno.exe" if system == "Windows" else "deno"
+    keep(exe, z.read(exe))
+
+
 def main() -> int:
     BIN.mkdir(parents=True, exist_ok=True)
     system, machine = platform.system(), platform.machine().lower()
+    fetch_deno(system, machine)
     if system == "Darwin":
         arch = "arm64" if machine in ("arm64", "aarch64") else "amd64"
         # The "latest release" shortcut exists for ffmpeg only; ffprobe of the same build sits beside it.

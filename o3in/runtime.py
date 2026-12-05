@@ -109,6 +109,12 @@ def check_window() -> int:
     return 0
 
 
+def deno_path() -> str | None:
+    """Deno runs YouTube's JavaScript for yt-dlp; the app carries its own copy."""
+    import shutil
+    return shutil.which("deno", path=os.pathsep.join([*map(str, tool_dirs()), os.environ.get("PATH", "")]))
+
+
 def no_window() -> dict:
     """subprocess options that stop a console window flashing up on Windows."""
     if os.name == "nt":

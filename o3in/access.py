@@ -22,6 +22,8 @@ _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # Platforms that answer anonymous requests identically for private, login-only and deleted posts.
     ("not_public", ("empty media response", "accessible in your browser without being logged-in",
                     "requested content is not available, rate-limit reached or login required")),
+    # YouTube's "Sign in to confirm you're not a bot": a temporary block, not a missing sign-in.
+    ("rate_limited", ("not a bot",)),
     ("age_restricted", ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users")),
     ("private", ("private account", "this account is private", "is private", "private video", "private post",
                  "only available to approved followers", "followers only")),

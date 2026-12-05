@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -703,3 +704,136 @@ def test_blocked_signin_offers_full_disk_access(monkeypatch):
     r = signin.check("instagram", "brave").to_dict()
     assert r["status"] == "error" and r["fix"] == "full_disk_access"
     assert "remove it with −, and add it again" in r["message"]
+
+
+def test_update_versions_and_files():
+    from o3in import update
+    assert update.parse_version("v0.1.10") == (0, 1, 10) and update.parse_version("beta") == ()
+    assert update.newer("0.1.10", "0.1.9") and not update.newer("0.1.3", "0.1.3") and not update.newer("x", "0.1.0")
+    assert update.asset_name("mac_app", "arm64") == "O3in-macOS-AppleSilicon.dmg"
+    assert update.asset_name("mac_app", "x86_64") == "O3in-macOS-Intel.dmg"
+    assert update.asset_name("windows_installer") == "O3in-Windows-Setup.exe"
+    assert update.asset_name("linux_folder", "x86_64") == "O3in-Linux-x64.tar.gz"
+    assert update.asset_name(None) is None  # running from source: no self-update
+    sums = "a" * 64 + "  O3in-Linux-x64.tar.gz\n" + "b" * 64 + " *O3in-Windows-Setup.exe\n"
+    assert update.published_sha256(sums, "O3in-Windows-Setup.exe") == "b" * 64
+    assert update.published_sha256(sums, "O3in-macOS-Intel.dmg") is None
+
+
+def _release(version, names=("O3in-Linux-x64.tar.gz", "SHA256SUMS.txt")):
+    from o3in import update
+    return {"version": version, "page": update.RELEASES_PAGE,
+            "assets": {n: {"name": n, "size": 1000, "browser_download_url": update.DOWNLOAD_PREFIX + "v" + version + "/" + n}
+                       for n in names}}
+
+
+def test_update_check_offers_newer_release_only(monkeypatch):
+    from o3in import update
+    u = update.Updater()
+    u.kind = "linux_folder"
+    monkeypatch.setattr(update.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(update, "latest_release", lambda: _release("99.0.0"))
+    s = u.check(force=True)
+    assert s["status"] == "available" and s["latest"] == "99.0.0" and s["can_install"] and s["size"] == 1000
+    monkeypatch.setattr(update, "latest_release", lambda: _release(update.__version__))
+    assert u.check(force=True)["status"] == "current"
+    # a release without checksums is never installed automatically
+    monkeypatch.setattr(update, "latest_release", lambda: _release("99.0.0", ("O3in-Linux-x64.tar.gz",)))
+    assert u.check(force=True)["can_install"] is False
+    # an unscheduled check respects the switch
+    off = update.Updater(enabled=lambda: False)
+    assert off.check()["status"] == "idle"
+
+
+def test_update_rejects_a_download_that_fails_its_checksum(tmp_path, monkeypatch):
+    import io
+    from o3in import update
+    u = update.Updater()
+
+    class Resp(io.BytesIO):
+        headers = {"Content-Length": "5"}
+        def __enter__(self): return self
+        def __exit__(self, *a): self.close()
+
+    monkeypatch.setattr(update, "_open", lambda url, timeout=30: Resp(b"hello"))
+    with pytest.raises(RuntimeError, match="checksum"):
+        u._download(update.DOWNLOAD_PREFIX + "x", tmp_path / "f", "0" * 64)
+    assert not (tmp_path / "f").exists()
+    import hashlib
+    u._download(update.DOWNLOAD_PREFIX + "x", tmp_path / "f", hashlib.sha256(b"hello").hexdigest())
+    assert (tmp_path / "f").read_bytes() == b"hello" and u.state["progress"] == 100
+
+
+def test_update_only_fetches_https():
+    from o3in import update
+    with pytest.raises(ValueError):
+        update._open("http://example.com/O3in.dmg")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the swap helper for macOS/Linux is a shell script")
+def test_update_swap_script_replaces_the_app_after_it_quits(tmp_path):
+    import subprocess, sys, time
+    from o3in import update
+    app, new, staging = tmp_path / "O3in.app", tmp_path / "stage" / "O3in.app", tmp_path / "stage"
+    app.mkdir(); (app / "v").write_text("old")
+    new.mkdir(parents=True); (new / "v").write_text("new")
+    old_app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+    script = tmp_path / "swap.sh"
+    script.write_text(update._SWAP_SH.format(pid=old_app.pid, start=f'touch "{tmp_path}/started"'))
+    helper = subprocess.Popen(["/bin/sh", str(script), str(app), str(new), str(staging)])
+    old_app.wait()  # O3in quits (and is reaped, as the system does for the real app)
+    assert helper.wait(timeout=30) == 0
+    assert (app / "v").read_text() == "new" and (tmp_path / "started").exists()
+    assert not staging.exists() and not (tmp_path / "O3in.app.old").exists()
+
+
+def test_refused_signed_in_download_retries_as_public(tmp_path):
+    from o3in.adapters.base import AdapterError, DownloadRequest, MediaItem, PostInfo
+    from o3in.adapters.ytdlp import PUBLIC_COPY_NOTE, YtDlpAdapter
+    from o3in.quality import MediaFormat
+    post = PostInfo(url="https://www.youtube.com/watch?v=x", platform="youtube", id="x", adapter="yt-dlp",
+                    items=[MediaItem(index=0, kind="video", formats=[MediaFormat(id="571", vcodec="av01", acodec="none")])])
+    sel = select(post.items[0].formats + [MediaFormat(id="251", vcodec="none", acodec="opus")], Preferences())
+    req = DownloadRequest(post=post, selections={0: sel}, dest_dir=tmp_path, basename="x")
+    ad = YtDlpAdapter(lambda p: "brave")
+    seen = []
+
+    def fake(r, progress, anon):
+        seen.append(anon)
+        if not anon:
+            raise AdapterError("[youtube] x: Sign in to confirm you’re not a bot. Use --cookies-from-browser")
+        return [tmp_path / "x.mkv"]
+    ad._download = fake
+    assert ad.download(req) == [tmp_path / "x.mkv"] and seen == [False, True]
+    assert PUBLIC_COPY_NOTE in sel.notes
+
+    # a real problem (not a refused sign-in) is reported, not retried
+    seen.clear()
+    ad._download = lambda r, p, anon: seen.append(anon) or (_ for _ in ()).throw(AdapterError("No space left on device"))
+    with pytest.raises(AdapterError, match="space"):
+        ad.download(req)
+    assert seen == [False]
+
+    # without sign-in nothing changes
+    anon_ad = YtDlpAdapter(lambda p: None)
+    anon_ad._download = lambda r, p, anon: (_ for _ in ()).throw(AdapterError("Sign in to confirm you’re not a bot"))
+    with pytest.raises(AdapterError):
+        anon_ad.download(req)
+
+
+def test_youtube_bot_check_is_not_a_signin_problem():
+    from o3in import access
+    assert access.classify("ERROR: [youtube] x: Sign in to confirm you’re not a bot.") == "rate_limited"
+    assert access.classify("Sign in to confirm your age") == "age_restricted"
+    assert access.classify("Private video. Sign in if you've been granted access") == "private"
+
+
+def test_yt_dlp_runs_youtube_javascript_with_deno_only_locally(monkeypatch):
+    from o3in import runtime
+    from o3in.adapters.ytdlp import YtDlpAdapter
+    monkeypatch.setattr(runtime, "deno_path", lambda: "/app/bin/deno")
+    opts = YtDlpAdapter()._base_opts("youtube")
+    assert opts["js_runtimes"] == {"deno": {"path": "/app/bin/deno"}}
+    assert opts["remote_components"] == []  # never download JavaScript at run time
+    monkeypatch.setattr(runtime, "deno_path", lambda: None)
+    assert YtDlpAdapter()._base_opts("youtube")["js_runtimes"] == {"deno": {}}

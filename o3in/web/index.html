@@ -158,6 +158,12 @@ td,th{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line)}
 .srow .act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .srow .msg{grid-column:1/-1;font-size:13px}
 @media (max-width:560px){.srow{grid-template-columns:1fr}.srow .act{justify-content:flex-start}}
+.upd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-2);border-radius:var(--r);padding:10px 14px;margin:0 0 14px;font-size:14px}
+.upd .grow{flex:1;min-width:200px}
+.upd .bar{margin-top:6px}
+.foot{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;justify-content:center;color:var(--muted);font-size:12px;margin:22px 0 8px}
+.foot label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.foot .btn-q{font-size:12px;padding:3px 8px}
 [hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style>
@@ -172,6 +178,7 @@ td,th{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line)}
       <button role="tab" aria-selected="false" data-tab="signin">Sign-ins</button>
     </nav>
   </header>
+  <div class="upd" id="upd" role="status" aria-live="polite" hidden></div>
 
   <!-- DOWNLOAD -->
   <section id="tab-get">
@@ -206,6 +213,12 @@ td,th{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--line)}
     </div>
   </section>
 
+  <footer class="foot">
+    <span id="ver"></span>
+    <label><input type="checkbox" id="autoUpd"> Check for updates</label>
+    <button class="btn-q" type="button" id="checkUpd">Check now</button>
+    <span id="updNote"></span>
+  </footer>
 </div>
 
 <script>
@@ -600,7 +613,52 @@ async function poll(once) {
 }
 $("#pause").onclick = () => api($("#pause").dataset.p ? "/api/resume" : "/api/pause", {}).then(() => poll(true));
 
-loadSigninState(); poll(); ta.focus();
+/* ---------- updates ---------- */
+let UPD = null, updLater = null, updTimer = null;
+async function loadUpdate() {
+  try { UPD = await api("/api/update"); } catch { return; }
+  renderUpdate();
+  const busy = ["checking","downloading","installing","restarting"].includes(UPD.status);
+  clearTimeout(updTimer); updTimer = setTimeout(loadUpdate, busy ? 1000 : 60000);
+}
+function renderUpdate() {
+  const u = UPD, box = $("#upd"); if (!u) return;
+  $("#ver").textContent = `O3in ${u.current}`;
+  $("#autoUpd").checked = !!u.auto;
+  $("#updNote").textContent = u.status === "checking" ? "Checking…" : u.status === "current" ? "You have the latest version."
+    : u.status === "error" && !u.latest ? u.error || "" : "";
+  const page = `<a class="btn" href="${esc(u.page)}" target="_blank" rel="noopener noreferrer">Download page ↗</a>`;
+  let html = "";
+  if (u.status === "available" && updLater !== u.latest) {
+    html = `<div class="grow"><b>O3in ${esc(u.latest)} is available.</b> You have ${esc(u.current)}.${u.size ? ` Download size ${size(u.size)}.` : ""}
+      ${u.error ? `<div class="note-warn" style="margin-top:4px">${esc(u.error)}</div>` : ""}
+      ${!u.can_install ? `<div class="sub" style="margin-top:4px">This copy of O3in can't update itself. Get the new version from the download page.</div>` : ""}</div>
+      ${u.can_install ? `<button class="primary" type="button" id="updNow">Update now</button>` : page}
+      <button class="btn-q" type="button" id="updLater">Later</button>`;
+  } else if (u.status === "downloading") {
+    html = `<div class="grow"><b>Downloading O3in ${esc(u.latest)}…</b> ${u.progress != null ? u.progress + "%" : ""}
+      <div class="bar${u.progress == null ? " ind" : ""}"><i style="width:${u.progress ?? 30}%"></i></div></div>`;
+  } else if (u.status === "installing") {
+    html = `<div class="grow"><b>Installing O3in ${esc(u.latest)}…</b> Checking the new version before it replaces this one.</div>`;
+  } else if (u.status === "restarting") {
+    html = `<div class="grow"><b>Restarting O3in…</b> The new version opens in a moment.</div>`;
+  }
+  box.innerHTML = html; box.hidden = !html;
+  const now = $("#updNow"), later = $("#updLater");
+  if (later) later.onclick = () => { updLater = u.latest; renderUpdate(); };
+  if (now) now.onclick = async () => {
+    let active = 0;
+    try { active = (await api("/api/jobs")).jobs.filter(j => !["done","failed","cancelled"].includes(j.status)).length; } catch {}
+    if (active && !confirm(`${active} download${active > 1 ? "s are" : " is"} still running. Updating restarts O3in and stops ${active > 1 ? "them" : "it"}. Update now?`)) return;
+    now.disabled = true;
+    try { UPD = await api("/api/update", { action: "install" }); } catch {}
+    loadUpdate();
+  };
+}
+$("#autoUpd").onchange = async e => { try { UPD = await api("/api/update", { action: "auto", enabled: e.target.checked }); } catch {} setTimeout(loadUpdate, 300); };
+$("#checkUpd").onclick = async () => { try { await api("/api/update", { action: "check" }); } catch {} setTimeout(loadUpdate, 300); };
+
+loadSigninState(); poll(); loadUpdate(); ta.focus();
 </script>
 </body>
 </html>

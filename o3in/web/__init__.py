@@ -13,7 +13,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import urlsplit
 
-from .. import signin, urls
+from .. import runtime, signin, urls
+from ..update import Updater
 from ..capabilities import PLATFORM_NAMES, capabilities
 from ..adapters.gallerydl import served_container
 from ..config import Config
@@ -112,7 +113,8 @@ def selection_summary(post, prefs: Preferences) -> dict:
             "ok": not any("error" in i for i in items)}
 
 
-def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], token: str | None = None):
+def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], token: str | None = None,
+                 updater: Updater | None = None):
     # A fresh secret per run, embedded in the page: only the page O3in served can use the API,
     # not other websites or other local programs that guess the port.
     token = token or secrets.token_urlsafe(32)
@@ -216,6 +218,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                 return
             if u.path == "/api/signin":
                 return self._send(200, signin_state())
+            if u.path == "/api/update":
+                return self._send(200, updater.snapshot() if updater else {"status": "idle"})
             if u.path == "/api/jobs":
                 return self._send(200, {"paused": queue.paused, "jobs": [j.to_dict() for j in queue.jobs()]})
             self._send(404, {"error": "not found"})
@@ -249,6 +253,16 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                     return self._send(200, set_signin(str(body.get("platform", "")), body.get("browser") or None))
                 if path == "/api/open-settings":  # only the fixed pages in signin.SETTINGS_PAGES
                     return self._send(200, {"ok": signin.open_settings(str(body.get("page", "")))})
+                if path == "/api/update" and updater:
+                    action = body.get("action")
+                    if action == "auto":  # the "check for updates" switch
+                        engine.config.check_updates = bool(body.get("enabled"))
+                        engine.config.save()
+                    if action == "check" or (action == "auto" and engine.config.check_updates):
+                        threading.Thread(target=updater.check, kwargs={"force": True}, daemon=True).start()
+                    if action == "install":
+                        return self._send(202, updater.start_install())
+                    return self._send(200, updater.snapshot())
                 if path == "/api/pause":
                     queue.pause(); return self._send(200, {"paused": True})
                 if path == "/api/resume":
@@ -293,11 +307,12 @@ def start(config: Config, host: str = "127.0.0.1", port: int = 8733) -> Running:
     """Bind the server (port 0 picks a free port) without serving yet."""
     engine = Engine(config)
     queue = DownloadQueue(engine)
+    updater = Updater(enabled=lambda: engine.config.check_updates)
     if host not in ("127.0.0.1", "localhost", "::1"):
         print(f"Warning: listening on {host} makes O3in reachable from other devices on your network. "
               "Use the default 127.0.0.1 unless you really need that.")
     try:
-        httpd = _Server((host, port), make_handler(engine, queue, set()))
+        httpd = _Server((host, port), make_handler(engine, queue, set(), updater=updater))
     except OSError as e:
         queue.shutdown()
         if e.errno in (48, 98, 10048):  # address in use: macOS, Linux, Windows
@@ -306,7 +321,9 @@ def start(config: Config, host: str = "127.0.0.1", port: int = 8733) -> Running:
         raise
     port = httpd.server_address[1]
     allowed = {f"{host}:{port}", f"localhost:{port}", f"127.0.0.1:{port}"}
-    httpd.RequestHandlerClass = make_handler(engine, queue, allowed)
+    httpd.RequestHandlerClass = make_handler(engine, queue, allowed, updater=updater)
+    if runtime.frozen():  # the installed app; from source, update with git/pip
+        updater.run_background()
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}/"
     return Running(httpd, queue, url)
 

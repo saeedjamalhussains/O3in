@@ -34,6 +34,8 @@ class Config:
     # platform -> browser whose existing sign-in O3in may use, e.g. {"instagram": "chrome"}.
     # Only cookies are read, locally; no password is ever asked for or stored.
     signin: dict = field(default_factory=dict)
+    # Ask GitHub for a newer O3in when the app opens (one request; nothing about you is sent).
+    check_updates: bool = True
     extra: dict = field(default_factory=dict)
 
     @classmethod

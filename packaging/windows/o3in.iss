@@ -48,3 +48,5 @@ Name: "{autodesktop}\O3in"; Filename: "{app}\O3in.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\O3in.exe"; Description: "Open O3in"; Flags: nowait postinstall skipifsilent
+; After an in-app update (a silent install), start the new version again.
+Filename: "{app}\O3in.exe"; Flags: nowait skipifnotsilent

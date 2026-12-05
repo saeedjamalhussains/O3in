@@ -61,6 +61,16 @@ def cmd_doctor(_a, _c) -> int:
             version = None
         ok &= version is not None
         print(f"  {name:<11} {path}  ({version or 'BROKEN: it would not start'})")
+    deno = runtime.deno_path()
+    try:
+        out = subprocess.run([deno, "--version"], capture_output=True, text=True, timeout=30,
+                             **runtime.no_window()) if deno else None
+        dver = out.stdout.split("\n", 1)[0] if out and out.returncode == 0 else None
+    except OSError:
+        dver = None
+    print(f"  {'deno':<11} " + (f"{deno}  ({dver or 'BROKEN: it would not start'})" if deno
+                                else "MISSING: some YouTube formats may be unavailable"))
+    ok &= deno is None or dver is not None
     print(f"  data dir    {data_dir()}")
     return 0 if ok else 1
 
@@ -72,6 +82,8 @@ def cmd_analyse(a, c) -> int:
         post = eng.analyse(a.url)
     except EngineError as e:
         print(f"error: {e}", file=sys.stderr)
+        if e.detail:
+            print(f"       ({e.detail})", file=sys.stderr)
         return 1
     if a.json:
         print(json.dumps(post.to_dict(), indent=2, default=str))

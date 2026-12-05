@@ -131,7 +131,8 @@ jobs:
             Windows) app="dist/O3in/O3in.exe" ;;
             *)       app="dist/o3in/o3in" ;;
           esac
-          "$app" doctor
+          "$app" doctor | tee doctor.txt
+          grep -q "^  deno .*(deno " doctor.txt || { echo "::error::Deno is missing from the app or won't start"; exit 1; }
           "$app" --o3in-gallery-dl --version
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get install -y xvfb >/dev/null
