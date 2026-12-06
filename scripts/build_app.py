@@ -49,7 +49,7 @@ def sign_macos(app: Path) -> str | None:
     identity = os.environ.get("MACOS_SIGN_IDENTITY", "").strip()
     if not identity:
         run("codesign", "--force", "--deep", "--sign", "-", str(app))
-        print("Signed ad-hoc only: macOS will ask people to approve O3in the first time (see README).")
+        print("Signed ad-hoc only: macOS will ask people to approve O3in the first time (see docs/BUILDING.md).")
         return None
     entitlements = ROOT / "packaging" / "macos" / "entitlements.plist"
     # Inside out: every bundled library and tool first, then the app itself.
@@ -154,7 +154,7 @@ def package_windows() -> list[Path]:
     if sign:
         sign_windows([folder / "O3in.exe"], sign)
     else:
-        print("Not code-signed: Windows SmartScreen will ask people to confirm the first run (see README).")
+        print("Not code-signed: Windows SmartScreen will ask people to confirm the first run (see docs/BUILDING.md).")
     portable = RELEASE / "O3in-Windows-Portable.zip"
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for p in folder.rglob("*"):

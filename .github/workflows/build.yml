@@ -62,7 +62,7 @@ jobs:
         run: python scripts/fetch_ffmpeg.py
 
       # Optional: with an Apple Developer ID in the repo secrets, the Mac app is signed and
-      # notarized so it opens with no warning. Without them it is signed ad-hoc (see README).
+      # notarized so it opens with no warning. Without them it is signed ad-hoc (see docs/BUILDING.md).
       - name: Mac signing certificate
         id: macsign
         if: runner.os == 'macOS' && github.event_name != 'pull_request'
@@ -89,7 +89,7 @@ jobs:
           echo "identity=$identity" >> "$GITHUB_OUTPUT"
 
       # Optional: Windows code signing, so SmartScreen shows a named publisher. Either a .pfx
-      # certificate or Azure Trusted Signing; without either the app is unsigned (see README).
+      # certificate or Azure Trusted Signing; without either the app is unsigned (see docs/BUILDING.md).
       - name: Windows signing certificate
         id: winsign
         if: runner.os == 'Windows' && github.event_name != 'pull_request'

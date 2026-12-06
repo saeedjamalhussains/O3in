@@ -1,0 +1,25 @@
+# Licences
+
+O3in is free software under the [GNU General Public License v3.0 or later](LICENSE).
+
+O3in uses this software from other people. Each part keeps its own licence:
+
+| Software | What it does in O3in | Licence |
+|---|---|---|
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Gets videos from websites | Unlicense |
+| [yt-dlp-ejs](https://github.com/yt-dlp/ejs) | Solves YouTube's JavaScript checks | Unlicense, MIT, ISC |
+| [Deno](https://deno.com) | Runs that JavaScript on your computer | MIT |
+| [gallery-dl](https://github.com/mikf/gallery-dl) | Gets photos, stories and posts | GPL-2.0 |
+| [FFmpeg](https://ffmpeg.org) | Joins video and sound without change | GPL |
+| [Python](https://www.python.org) | Runs O3in | PSF License |
+| [pywebview](https://pywebview.flowrl.com) | Shows the O3in window | BSD-3-Clause |
+| [Bottle](https://bottlepy.org), [proxy_tools](https://github.com/jtushman/proxy_tools) | Help the O3in window | MIT |
+| [Requests](https://requests.readthedocs.io), [urllib3](https://urllib3.readthedocs.io), [charset-normalizer](https://github.com/jawah/charset_normalizer) | Connect to websites | Apache-2.0, MIT, MIT |
+| [idna](https://github.com/kjd/idna) | Reads website names | BSD-3-Clause |
+| [certifi](https://github.com/certifi/python-certifi) | Checks secure connections | MPL-2.0 |
+| [typing_extensions](https://github.com/python/typing_extensions) | Helps Python | PSF License |
+| [PyObjC](https://github.com/ronaldoussoren/pyobjc) (Mac) | Connects O3in to the Mac | MIT |
+| [pythonnet](https://github.com/pythonnet/pythonnet), [clr-loader](https://github.com/pythonnet/clr-loader) (Windows) | Connect O3in to Windows | MIT |
+| [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (Windows) | Shows web pages in the window | Microsoft WebView2 SDK licence |
+| [PyGObject](https://pygobject.gnome.org), [pycairo](https://github.com/pygobject/pycairo) (Linux) | Connect O3in to Linux | LGPL-2.1 |
+| [PyInstaller](https://pyinstaller.org) | Starts the app | GPL-2.0 with exception |
