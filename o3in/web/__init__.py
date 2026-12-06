@@ -5,19 +5,23 @@ from __future__ import annotations
 import gzip
 import hmac
 import json
+import os
 import secrets
+import subprocess
+import sys
 import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import runtime, signin, urls
+from .. import __version__, runtime, signin, urls
 from ..update import Updater
 from ..capabilities import PLATFORM_NAMES, capabilities
 from ..adapters.gallerydl import served_container
-from ..config import Config
+from ..config import SORT_BY_SITE, Config
 from ..engine import Engine, EngineError
 from ..quality import ContainerIncompatible, Mode, Preferences, QualityUnavailable, select
 from ..queue import DownloadQueue
@@ -116,12 +120,61 @@ def selection_summary(post, prefs: Preferences) -> dict:
             "ok": not any("error" in i for i in items)}
 
 
+def native_look() -> str:
+    """Which system's look the interface takes: mac, win or linux (GNOME style)."""
+    return "mac" if sys.platform == "darwin" else "win" if os.name == "nt" else "linux"
+
+
+def show_path(p: str | Path) -> str:
+    """A folder as people read it: ~/Downloads rather than /Users/name/Downloads."""
+    p = Path(p).expanduser()
+    try:
+        return str(Path("~") / p.relative_to(Path.home())) if p != Path.home() else "~"
+    except ValueError:
+        return str(p)
+
+
+def use_folder(config: Config, folder: str) -> str:
+    """Check and save the folder downloads go to. Raises ValueError with words for the person."""
+    p = Path(str(folder or "").strip()).expanduser()
+    if not str(folder or "").strip() or not p.is_absolute():
+        raise ValueError("Choose a full folder path, for example ~/Downloads.")
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ValueError(f"O3in can't use {show_path(p)}: {e.strerror or e}.") from None
+    if not p.is_dir() or not os.access(p, os.W_OK):
+        raise ValueError(f"O3in can't save files in {show_path(p)}. Choose another folder.")
+    config.download_dir = str(p.resolve())
+    config.save()
+    return config.download_dir
+
+
+def reveal(path: str | Path) -> None:
+    """Show a saved file in the system's file manager (Finder, Explorer, or the Linux file manager)."""
+    p = Path(path)
+    if not p.exists():
+        raise ValueError("That file isn't there any more.")
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if sys.platform == "darwin":
+        cmd = ["open", "-R", str(p)]
+    elif os.name == "nt":
+        cmd = ["explorer", f"/select,{p}"]
+    else:
+        env = dict(os.environ)
+        runtime.use_system_libraries(env)  # the file manager must not load the app's bundled libraries
+        cmd, kw["env"] = ["xdg-open", str(p.parent)], env
+    subprocess.Popen(cmd, **kw)
+
+
 def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], token: str | None = None,
-                 updater: Updater | None = None):
+                 updater: Updater | None = None, hooks: dict | None = None):
+    hooks = hooks if hooks is not None else {}  # filled by the desktop window: choose_folder
     # A fresh secret per run, embedded in the page: only the page O3in served can use the API,
     # not other websites or other local programs that guess the port.
     token = token or secrets.token_urlsafe(32)
-    page = resources.files(__package__).joinpath("index.html").read_bytes().replace(b"__O3IN_TOKEN__", token.encode())
+    page = (resources.files(__package__).joinpath("index.html").read_bytes()
+            .replace(b"__O3IN_TOKEN__", token.encode()).replace(b"__O3IN_OS__", native_look().encode()))
     page_gz = gzip.compress(page, 9, mtime=0)
     cache = PostCache()
 
@@ -132,6 +185,11 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
             post = engine.analyse(src.url)
             cache.put(src.url, post)
         return post
+
+    def settings_state() -> dict:
+        c = engine.config
+        return {"download_dir": c.download_dir, "display": show_path(c.download_dir),
+                "sort_by_site": bool(c.folder_template.strip("/ ")), "can_browse": "choose_folder" in hooks}
 
     def signin_state() -> dict:
         chosen = engine.config.signin or {}
@@ -221,6 +279,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                 return
             if u.path == "/api/signin":
                 return self._send(200, signin_state())
+            if u.path == "/api/settings":
+                return self._send(200, settings_state())
             if u.path == "/api/update":
                 return self._send(200, updater.snapshot() if updater else {"status": "idle"})
             if u.path == "/api/jobs":
@@ -252,6 +312,19 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                     jobs = [queue.add(u, prefs, post=cache.get(u)).to_dict()
                             for u in links]
                     return self._send(200, {"jobs": jobs})
+                if path == "/api/settings":
+                    if "download_dir" in body:
+                        use_folder(engine.config, body["download_dir"])
+                    if "sort_by_site" in body:
+                        engine.config.folder_template = SORT_BY_SITE if body["sort_by_site"] else ""
+                        engine.config.save()
+                    return self._send(200, settings_state())
+                if path == "/api/choose-folder":  # the system's own folder picker (desktop window only)
+                    choose = hooks.get("choose_folder")
+                    picked = choose(engine.config.download_dir) if choose else None
+                    if picked:
+                        use_folder(engine.config, picked)
+                    return self._send(200, {**settings_state(), "picked": bool(picked)})
                 if path == "/api/signin":
                     return self._send(200, set_signin(str(body.get("platform", "")), body.get("browser") or None))
                 if path == "/api/open-settings":  # only the fixed pages in signin.SETTINGS_PAGES
@@ -265,11 +338,21 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                         threading.Thread(target=updater.check, kwargs={"force": True}, daemon=True).start()
                     if action == "install":
                         return self._send(202, updater.start_install())
+                    if action == "restart_now":
+                        return self._send(200, updater.restart_now())
+                    if action == "seen":
+                        return self._send(200, updater.seen())
                     return self._send(200, updater.snapshot())
                 if path == "/api/pause":
                     queue.pause(); return self._send(200, {"paused": True})
                 if path == "/api/resume":
                     queue.resume(); return self._send(200, {"paused": False})
+                if path == "/api/reveal":  # only files O3in saved in this run
+                    job = next((j for j in queue.jobs() if j.id == int(body.get("id", 0))), None)
+                    if not job or not job.files:
+                        raise ValueError("Nothing to show for this download.")
+                    reveal(job.files[0])
+                    return self._send(200, {"ok": True})
                 if path == "/api/cancel":
                     return self._send(200, {"ok": queue.cancel(int(body.get("id", 0)))})
                 self._send(404, {"error": "not found"})
@@ -291,8 +374,9 @@ class _Server(ThreadingHTTPServer):
 class Running:
     """A started O3in server: its URL, plus how to stop it cleanly."""
 
-    def __init__(self, httpd: _Server, queue: DownloadQueue, url: str):
+    def __init__(self, httpd: _Server, queue: DownloadQueue, url: str, hooks: dict | None = None):
         self.httpd, self.queue, self.url = httpd, queue, url
+        self.hooks = hooks if hooks is not None else {}  # the desktop window adds choose_folder
 
     def serve_forever(self) -> None:
         self.httpd.serve_forever()
@@ -310,12 +394,22 @@ def start(config: Config, host: str = "127.0.0.1", port: int = 8733) -> Running:
     """Bind the server (port 0 picks a free port) without serving yet."""
     engine = Engine(config)
     queue = DownloadQueue(engine)
-    updater = Updater(enabled=lambda: engine.config.check_updates)
+    hooks: dict = {}
+    updated_from = None
+    if runtime.frozen() and config.last_version != __version__:  # only the installed app updates
+        updated_from = config.last_version  # None on the first run
+        config.last_version = __version__
+        try:
+            config.save()
+        except OSError:
+            pass
+    updater = Updater(enabled=lambda: engine.config.check_updates, updated_from=updated_from,
+                      busy=lambda: sum(j.status not in ("done", "failed", "cancelled") for j in queue.jobs()))
     if host not in ("127.0.0.1", "localhost", "::1"):
         print(f"Warning: listening on {host} makes O3in reachable from other devices on your network. "
               "Use the default 127.0.0.1 unless you really need that.")
     try:
-        httpd = _Server((host, port), make_handler(engine, queue, set(), updater=updater))
+        httpd = _Server((host, port), make_handler(engine, queue, set(), updater=updater, hooks=hooks))
     except OSError as e:
         queue.shutdown()
         if e.errno in (48, 98, 10048):  # address in use: macOS, Linux, Windows
@@ -324,11 +418,11 @@ def start(config: Config, host: str = "127.0.0.1", port: int = 8733) -> Running:
         raise
     port = httpd.server_address[1]
     allowed = {f"{host}:{port}", f"localhost:{port}", f"127.0.0.1:{port}"}
-    httpd.RequestHandlerClass = make_handler(engine, queue, allowed, updater=updater)
+    httpd.RequestHandlerClass = make_handler(engine, queue, allowed, updater=updater, hooks=hooks)
     if runtime.frozen():  # the installed app; from source, update with git/pip
         updater.run_background()
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}/"
-    return Running(httpd, queue, url)
+    return Running(httpd, queue, url, hooks)
 
 
 def serve(config: Config, host: str = "127.0.0.1", port: int = 8733, open_browser: bool = True):

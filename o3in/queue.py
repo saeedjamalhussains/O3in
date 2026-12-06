@@ -33,6 +33,7 @@ class Job:
     files: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     thumbnail: str | None = None
+    folder: str | None = None  # where this download goes, fixed when it was added
     _post: object = field(default=None, repr=False)
 
     def to_dict(self) -> dict:
@@ -41,7 +42,7 @@ class Job:
                 "title": self.title, "platform": self.platform, "percent": pct,
                 "speed": self.speed, "eta": self.eta, "attempts": self.attempts,
                 "error": self.error, "reason": self.reason, "files": self.files, "notes": self.notes,
-                "thumbnail": self.thumbnail}
+                "thumbnail": self.thumbnail, "folder": self.folder}
 
 
 class DownloadQueue:
@@ -57,7 +58,7 @@ class DownloadQueue:
 
     def add(self, url: str, prefs: Preferences | None = None, post=None) -> Job:
         """`post` may be a PostInfo already analysed for this URL, to skip re-analysis."""
-        job = Job(next(self._ids), url, prefs or Preferences())
+        job = Job(next(self._ids), url, prefs or Preferences(), folder=self.engine.config.download_dir)
         job._post = post
         with self._lock:
             self._jobs[job.id] = job
@@ -114,7 +115,7 @@ class DownloadQueue:
                 job.title, job.platform = post.title or post.id, post.platform
                 job.thumbnail = (post.thumbnails or [None])[0]
                 job.status = "downloading"
-                res = self.engine.download(post, job.prefs, self._progress(job))
+                res = self.engine.download(post, job.prefs, self._progress(job), root=job.folder)
                 job.files = [str(f) for f in res.files]
                 job.notes = res.notes
                 job.status = "done"

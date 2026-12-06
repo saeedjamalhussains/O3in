@@ -1,3 +1,3 @@
 """O3in: privacy-first, zero-downgrade media downloader."""
 
-__version__ = "0.1.5"
+__version__ = "1.0.0"

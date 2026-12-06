@@ -1,6 +1,7 @@
 # Builds the O3in desktop app on macOS (Apple Silicon + Intel), Windows and Linux.
 # Every push/PR: tests + app builds uploaded as workflow artifacts.
 # Pushing a tag like v0.2.0: also publishes them as the latest GitHub release, which the README links to.
+# Only the newest builds are kept: older artifacts and older releases are deleted (tags stay).
 name: build
 
 on:
@@ -188,3 +189,43 @@ jobs:
         with:
           make_latest: true
           files: release/*
+      # Keep only the release just published: older releases and their downloads are deleted.
+      # Their git tags stay, so the source of every version is still there. A re-run of an
+      # old tag never deletes a newer release.
+      - name: Delete older releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release list -R "$REPO" --limit 1000 --json tagName --jq '.[].tagName' |
+            while read -r old; do
+              [ "$old" = "$TAG" ] && continue
+              newest="$(printf '%s\n%s\n' "${old#v}" "${TAG#v}" | sort -V | tail -1)"
+              if [ "$newest" = "${TAG#v}" ]; then
+                gh release delete "$old" -R "$REPO" --yes && echo "Deleted release $old (tag kept)"
+              fi
+            done
+
+  # Keep only the newest builds: workflow artifacts from earlier runs are deleted once this
+  # run's builds have uploaded. Only artifacts made before this run started are touched, so a
+  # run going on at the same time (such as a tag's release) keeps its own.
+  cleanup:
+    if: github.event_name != 'pull_request'
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete builds from earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          started="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .run_started_at)"
+          gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select(.name | startswith(\"O3in-\")) | select(.workflow_run.id != $RUN_ID) | select(.created_at < \"$started\") | .id" |
+            while read -r id; do
+              gh api -X DELETE "repos/$REPO/actions/artifacts/$id" && echo "Deleted artifact $id"
+            done

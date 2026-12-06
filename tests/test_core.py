@@ -910,3 +910,156 @@ def test_gallerydl_downloads_only_chosen_files(tmp_path):
     req.items = None
     ad.download(req)
     assert "--range" not in calls[-1]
+
+
+def test_update_waits_for_running_downloads_then_restarts(tmp_path, monkeypatch):
+    import io, threading, time
+    from o3in import update
+    running, quit_called = [2], threading.Event()
+    u = update.Updater(busy=lambda: running[0], quit_app=quit_called.set)
+    u.kind = "linux_folder"
+    monkeypatch.setattr(update.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(update, "latest_release", lambda: _release("99.0.0"))
+    u.check(force=True)
+    name = "O3in-Linux-x64.tar.gz"
+
+    class Resp(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): self.close()
+    monkeypatch.setattr(update, "_open", lambda url, timeout=30: Resp(("a" * 64 + "  " + name).encode()))
+    monkeypatch.setattr(u, "_download", lambda url, dest, sha: None)
+    launched = []
+    monkeypatch.setitem(update.PREPARE, "linux_folder", lambda f, w, v: lambda: launched.append(v))
+    import types
+    monkeypatch.setattr(update, "time", types.SimpleNamespace(sleep=lambda s: None, time=time.time))
+
+    u.start_install()
+    for _ in range(100):
+        if u.state["status"] == "waiting":
+            break
+        time.sleep(0.02)
+    assert u.state["status"] == "waiting" and u.state["waiting"] == 2 and not launched
+    running[0] = 0  # the downloads finish
+    assert quit_called.wait(5) and launched == ["99.0.0"]
+
+    # "Restart now" doesn't wait
+    running[0], quit_called2 = 1, threading.Event()
+    u2 = update.Updater(busy=lambda: running[0], quit_app=quit_called2.set)
+    u2.kind, u2._release = "linux_folder", u._release
+    u2._set(status="available", can_install=True)
+    monkeypatch.setattr(u2, "_download", lambda url, dest, sha: None)
+    u2.start_install()
+    u2.restart_now()
+    assert quit_called2.wait(5)
+
+
+def test_update_offers_the_file_when_it_cannot_replace_itself(monkeypatch):
+    from o3in import update
+    u = update.Updater()
+    u.kind = "linux_folder"
+    monkeypatch.setattr(update.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(update, "latest_release", lambda: _release("99.0.0"))
+    monkeypatch.setattr(update, "blocked_reason", lambda kind: "O3in doesn't have permission to replace itself in /opt.")
+    s = u.check(force=True)
+    assert not s["can_install"] and "permission" in s["blocked"]
+    assert s["download_url"].endswith("/O3in-Linux-x64.tar.gz")
+    assert u.seen()["updated_from"] is None
+
+
+def test_mac_app_outside_applications_cannot_update_itself():
+    from o3in import update
+    exe = Path("/private/var/folders/x/AppTranslocation/ABC/d/O3in.app/Contents/MacOS/O3in")
+    assert "Applications folder" in update.blocked_reason("mac_app", exe)
+    assert "Applications folder" in update.blocked_reason("mac_app", Path("/Volumes/O3in/O3in.app/Contents/MacOS/O3in"))
+    assert update.blocked_reason("windows_installer") is None and update.blocked_reason(None) is None
+
+
+def test_windows_and_linux_copies_in_a_temporary_folder_cannot_update_themselves(tmp_path):
+    from o3in import update
+    temp = tmp_path / "Temp"
+    zipped = temp / "Temp1_O3in-Windows-Portable.zip" / "O3in" / "O3in.exe"
+    assert "Unzip O3in" in update.blocked_reason("windows_portable", zipped, str(temp))
+    assert "install.sh" in update.blocked_reason("linux_folder", temp / "o3in" / "o3in", str(temp))
+    home = tmp_path / "home" / ".local" / "share" / "o3in"
+    home.mkdir(parents=True)
+    assert update.blocked_reason("linux_folder", home / "o3in", str(temp)) is None
+    assert update.blocked_reason("windows_portable", home / "O3in.exe", str(temp)) is None
+
+
+# ------------------------------------------------------- where downloads go
+def test_old_default_settings_move_to_the_new_ones(tmp_path, monkeypatch):
+    import json
+    from o3in import config
+    monkeypatch.setenv("O3IN_HOME", str(tmp_path))
+    (tmp_path / "config.json").write_text(json.dumps({
+        "download_dir": str(Path.home() / "Downloads" / "O3in"), "folder_template": "{platform}/{uploader}",
+        "write_metadata": True, "signin": {"instagram": "brave"}}))
+    c = config.Config.load()
+    assert c.download_dir == str(Path.home() / "Downloads") and c.folder_template == ""
+    assert c.write_metadata is False and c.signin == {"instagram": "brave"}
+    # a folder the person chose is kept
+    (tmp_path / "config.json").write_text(json.dumps({"download_dir": "/media/films", "folder_template": "{platform}"}))
+    c = config.Config.load()
+    assert c.download_dir == "/media/films" and c.folder_template == "{platform}"
+    # new settings aren't migrated again
+    (tmp_path / "config.json").write_text(json.dumps({"write_metadata": True, "settings_version": 2}))
+    assert config.Config.load().write_metadata is True
+
+
+def test_downloads_go_straight_into_the_chosen_folder(tmp_path):
+    from o3in.config import SORT_BY_SITE, Config
+    eng = Engine(Config(download_dir=str(tmp_path)))
+    post = PostInfo(url="u", platform="instagram", id="abc", title="Hi", uploader="someone")
+    assert eng._paths(post)[0] == tmp_path
+    assert eng._paths(post, str(tmp_path / "other"))[0] == tmp_path / "other"
+    eng.config.folder_template = SORT_BY_SITE
+    assert eng._paths(post)[0] == tmp_path / "instagram" / "someone"
+
+
+def test_use_folder_checks_and_saves(tmp_path, monkeypatch):
+    from o3in.config import Config
+    from o3in.web import show_path, use_folder
+    monkeypatch.setenv("O3IN_HOME", str(tmp_path / "cfg"))
+    c = Config()
+    assert use_folder(c, str(tmp_path / "new" / "place")) == str((tmp_path / "new" / "place").resolve())
+    assert (tmp_path / "new" / "place").is_dir() and Config.load().download_dir == c.download_dir
+    for bad in ("", "relative/path"):
+        with pytest.raises(ValueError):
+            use_folder(c, bad)
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(ValueError):
+        use_folder(c, str(tmp_path / "file"))
+    assert show_path(Path.home() / "Downloads") == str(Path("~") / "Downloads")
+
+
+def test_queue_keeps_the_folder_chosen_when_added(tmp_path):
+    from o3in.config import Config
+    from o3in.queue import DownloadQueue
+    eng = Engine(Config(download_dir=str(tmp_path / "a")))
+    q = DownloadQueue(eng)
+    q.pause()
+    job = q.add("https://example.com/x")
+    eng.config.download_dir = str(tmp_path / "b")
+    assert job.folder == str(tmp_path / "a") and job.to_dict()["folder"] == job.folder
+    q.cancel(job.id); q.resume(); q.shutdown()
+
+
+def test_reveal_opens_the_file_manager_for_existing_files_only(tmp_path, monkeypatch):
+    from o3in import web
+    seen = []
+    monkeypatch.setattr(web.subprocess, "Popen", lambda cmd, **kw: seen.append(cmd))
+    f = tmp_path / "clip.mp4"
+    f.write_bytes(b"x")
+    web.reveal(f)
+    assert seen and str(f) in " ".join(seen[-1]) or str(tmp_path) in " ".join(seen[-1])
+    with pytest.raises(ValueError):
+        web.reveal(tmp_path / "gone.mp4")
+
+
+def test_page_takes_the_look_of_this_system():
+    from o3in import web
+    assert web.native_look() in ("mac", "win", "linux")
+    html = (Path(web.__file__).parent / "index.html").read_text()
+    assert 'data-os="__O3IN_OS__"' in html
+    for look in ("mac", "win", "linux"):
+        assert f"[data-os={look}]" in html

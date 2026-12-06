@@ -351,7 +351,7 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
                 notes.append("The source doesn't say which file has the best audio, so O3in takes it "
                              "from the smallest combined file. The audio is copied out unchanged.")
             else:
-                notes.append("The source only has audio inside combined files; the audio track is copied out unchanged.")
+                notes.append("The sound is only inside combined files, so O3in copies it out unchanged.")
         return Selection(None, best_audio, choose_container(None, best_audio, p.container), notes)
 
     # ---- video
@@ -363,7 +363,7 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
 
     if p.mode == Mode.BALANCED and not p.max_height:
         p = Preferences(**{**p.__dict__, "max_height": 1080})
-        notes.append("Balanced: best source representation up to 1080p.")
+        notes.append("Balanced: the best version up to 1080p.")
     candidates = _filter_video(videos, p)
     if not candidates:
         raise QualityUnavailable(
@@ -379,7 +379,7 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
         # Smallest representation that is still >= 360p if any exist; no re-encoding.
         floor = [f for f in candidates if (f.short_side or 0) >= 360] or candidates
         video = min(floor, key=lambda f: (f.filesize or float("inf"), f.tbr or float("inf"), f.short_side or 0))
-        notes.append("Data saver: smallest source representation at 360p or above.")
+        notes.append("Data saver: the smallest version at 360p or better.")
     else:
         video = max(candidates, key=MediaFormat.video_key)
 
@@ -387,22 +387,22 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
     if p.mode != Mode.VIDEO_ONLY and not video.has_audio:
         audio = pair_audio(video, audio_pool, best_audio) if not p.acodec else best_audio
         if audio is None:
-            notes.append("The source has no separate audio track for this video.")
+            notes.append("This video has no separate sound track.")
     if p.mode == Mode.VIDEO_ONLY and video.has_audio:
-        notes.append("Only a combined audio+video stream exists at this quality; audio is kept rather than re-encoded.")
+        notes.append("At this quality the sound is only in a combined file, so O3in keeps it as it is.")
 
     if p.max_filesize:
         size = _estimated_size(video, audio)
         if size is not None and size > p.max_filesize:
             fitting = [f for f in candidates if (_estimated_size(f, audio) or 0) <= p.max_filesize and f.filesize]
             if not fitting:
-                raise QualityUnavailable("No source representation fits the file size limit.", _available(candidates))
+                raise QualityUnavailable("No version of this video fits the file size limit.", _available(candidates))
             video = max(fitting, key=MediaFormat.video_key)
-            notes.append("Picked the best representation within the file size limit.")
+            notes.append("O3in picked the best version within the file size limit.")
 
     container = choose_container(video, audio, p.container)
     if (video.dynamic_range or "SDR").upper() != "SDR":
-        notes.append(f"{video.dynamic_range} metadata is preserved by stream copy.")
+        notes.append(f"{video.dynamic_range} is kept, because nothing is re-encoded.")
     return Selection(video, audio, container, notes)
 
 

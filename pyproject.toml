@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "o3in"
-version = "0.1.5"
+version = "1.0.0"
 description = "A privacy-first, zero-downgrade media downloader and archiver."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
+classifiers = ["Development Status :: 5 - Production/Stable"]
 dependencies = [
     # [default] brings yt-dlp-ejs at the exact version this yt-dlp needs (YouTube's JavaScript
     # challenges, run with the bundled Deno), plus its usual helpers.

@@ -177,6 +177,8 @@ def package_linux() -> Path:
 
 
 def main() -> int:
+    for old in (DIST, BUILD):  # only the new build is kept on this computer
+        shutil.rmtree(old, ignore_errors=True)
     RELEASE.mkdir(parents=True, exist_ok=True)
     if not any((ROOT / "packaging" / "bin").glob("ffmpeg*")):
         print("Note: no ffmpeg in packaging/bin; the app will use the ffmpeg installed on each computer.")

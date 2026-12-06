@@ -151,14 +151,14 @@ class Engine:
         return selections, notes
 
     # ----------------------------------------------------------- download
-    def _paths(self, post: PostInfo) -> tuple[Path, str]:
+    def _paths(self, post: PostInfo, root: str | None = None) -> tuple[Path, str]:
         date = (datetime.fromtimestamp(post.timestamp, tz=timezone.utc).strftime("%Y-%m-%d")
                 if post.timestamp else "undated")
         fields = {"platform": post.platform, "uploader": post.uploader, "id": post.id,
                   "title": (post.title or post.id or "untitled")[:120], "date": date}
-        folder = render_template(self.config.folder_template, fields)
+        folder = render_template(self.config.folder_template, fields) if self.config.folder_template.strip("/ ") else []
         name = render_template(self.config.filename_template, fields)[-1]
-        dest = safe_join(Path(self.config.download_dir), *folder)
+        dest = safe_join(Path(root or self.config.download_dir).expanduser(), *folder)
         return dest, name
 
     def _check_storage(self, dest: Path, selections: dict[int, Selection]) -> None:
@@ -174,10 +174,14 @@ class Engine:
         if total and total * 1.1 > free:
             raise EngineError(f"Not enough free space: need ~{total / 1e6:.0f} MB, {free / 1e6:.0f} MB free.")
 
-    def download(self, post: PostInfo, prefs: Preferences, progress=None) -> DownloadResult:
+    def download(self, post: PostInfo, prefs: Preferences, progress=None, root: str | None = None) -> DownloadResult:
+        """`root`: the folder chosen when the download was added (default: the current setting)."""
         selections, notes = self.plan(post, prefs)
-        dest, base = self._paths(post)
-        dest.mkdir(parents=True, exist_ok=True)
+        dest, base = self._paths(post, root)
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise EngineError(f"O3in can't save to {dest}: {e.strerror or e}. Choose another folder.") from e
         self._check_storage(dest, selections)
 
         complete = prefs.mode == Mode.COMPLETE_POST

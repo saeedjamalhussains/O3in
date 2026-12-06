@@ -13,6 +13,8 @@ import threading
 from . import __version__, runtime
 
 WINDOW = {"title": "O3in", "width": 1120, "height": 840, "min_size": (720, 560)}
+# The window's colour before the page draws, matching each system's look (see index.html).
+WINDOW_BG = {"dar": "#f5f5f7", "win": "#f3f3f3"}
 
 
 def _active(queue) -> int:
@@ -27,7 +29,7 @@ def _native_window(running) -> bool:
         return False
     window = webview.create_window(WINDOW["title"], running.url, width=WINDOW["width"],
                                    height=WINDOW["height"], min_size=WINDOW["min_size"],
-                                   background_color="#f5f4f0", text_select=True)
+                                   background_color=WINDOW_BG.get(sys.platform[:3], "#fafafa"), text_select=True)
 
     def closing():
         n = _active(running.queue)
@@ -38,6 +40,13 @@ def _native_window(running) -> bool:
                           f"{'them' if n > 1 else 'it'}; you can add the links again later.")
 
     window.events.closing += closing
+
+    def choose_folder(current: str) -> str | None:
+        """The system's own folder picker; None if the person cancels."""
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or getattr(webview, "FOLDER_DIALOG")
+        picked = window.create_file_dialog(kind, directory=current)
+        return (picked[0] if isinstance(picked, (list, tuple)) else picked) or None
+    running.hooks["choose_folder"] = choose_folder
     try:
         # private_mode: the window keeps no cookies, cache or storage between runs.
         webview.start(private_mode=True)
