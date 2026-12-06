@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.2</b> · Mac · Windows · Linux<br>
+  <b>Version 1.2.1</b> · Mac · Windows · Linux<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
 </p>
 
@@ -38,6 +38,10 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.2.1
+
+- Videos are saved on their own, without a separate cover image (.webp) beside them. **Complete post** still saves it.
 
 ## What's new in 1.2
 

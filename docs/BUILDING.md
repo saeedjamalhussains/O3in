@@ -56,8 +56,8 @@ The file names have no version number, so the README's download links always poi
 GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) tests and builds all the apps on every push. To publish a release, set the version in `o3in/__init__.py` and `pyproject.toml`, push, then push a tag:
 
 ```bash
-git tag -a v1.2.0 -m "O3in 1.2.0"
-git push origin v1.2.0
+git tag -a v1.2.1 -m "O3in 1.2.1"
+git push origin v1.2.1
 ```
 
 The tag's build publishes the apps as the latest release. Apps that people already have find it within an hour and offer **Update**.
