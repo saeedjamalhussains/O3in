@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="link_hint">Paste a link</string>
+    <string name="paste">Paste</string>
+    <string name="signins">Sign-ins</string>
+    <string name="quality">Quality</string>
+    <string name="download">Download</string>
+    <string name="save_to">Save to</string>
+    <string name="change">Change</string>
+    <string name="downloads_folder">Downloads/O3in</string>
+    <string name="queue">Downloads</string>
+    <string name="looking">Reading the link…</string>
+    <string name="channel_name">Downloads</string>
+</resources>

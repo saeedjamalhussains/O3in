@@ -116,6 +116,8 @@ class YtDlpAdapter(Adapter):
                 # the installed yt-dlp-ejs package; never download code at run time.
                 "js_runtimes": {"deno": {"path": deno}} if (deno := runtime.deno_path()) else {"deno": {}},
                 "remote_components": []}
+        if runtime.android():
+            opts["cachedir"] = False  # keep nothing between downloads on the phone
         return opts
 
     def _ydl(self, opts: dict, platform: str | None):

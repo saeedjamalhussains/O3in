@@ -96,9 +96,10 @@ class DownloadQueue:
         self._running = threading.Event()
         self._running.set()
 
-    def add(self, url: str, prefs: Preferences | None = None, post=None) -> Job:
-        """`post` may be a PostInfo already analysed for this URL, to skip re-analysis."""
-        job = Job(next(self._ids), url, prefs or Preferences(), folder=self.engine.config.download_dir)
+    def add(self, url: str, prefs: Preferences | None = None, post=None, folder: str | None = None) -> Job:
+        """`post` may be a PostInfo already analysed for this URL, to skip re-analysis.
+        `folder`: where this one goes (default: the download folder setting)."""
+        job = Job(next(self._ids), url, prefs or Preferences(), folder=folder or self.engine.config.download_dir)
         job._post = post
         with self._lock:
             self._jobs[job.id] = job
@@ -129,6 +130,15 @@ class DownloadQueue:
         if job and job.status == "queued":
             job.status, job.ended = "cancelled", time.monotonic()
             return True
+        return False
+
+    def forget(self, job_id: int) -> bool:
+        """Remove a download that has ended (failed, cancelled or saved) from the list now."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job and job.status in TERMINAL:
+                del self._jobs[job_id]
+                return True
         return False
 
     def wait(self) -> None:

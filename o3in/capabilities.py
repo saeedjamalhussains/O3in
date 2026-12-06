@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from .adapters.base import PostInfo
-from .quality import (DYNAMIC_RANGE_RANK, MediaFormat, Mode, codec_family,
-                      compatible_containers)
+from .adapters.gallerydl import served_container
+from .quality import (DYNAMIC_RANGE_RANK, ContainerIncompatible, MediaFormat, Mode, Preferences,
+                      QualityUnavailable, codec_family, compatible_containers, select)
 
 PLATFORM_NAMES = {"youtube": "YouTube", "instagram": "Instagram", "facebook": "Facebook",
                   "x": "X", "pinterest": "Pinterest", "threads": "Threads", "reddit": "Reddit", "generic": "Web"}
@@ -83,3 +84,36 @@ def _result(post, kind, has_video, has_audio, has_images, heights, ranges, fps, 
         "modes": [m.value for m in modes],
         "public_copy": bool(post.raw.get("o3in_anonymous")),  # signed in, but the public copy was used
     }
+
+
+def selection_summary(post, prefs: Preferences) -> dict:
+    """Per-item selection plus a total estimated size; errors are reported, never downgraded."""
+    items, total, unknown = [], 0, False
+    for item in post.items:
+        if not prefs.wants(item.index):
+            items.append({"index": item.index, "kind": item.kind, "included": False, "skipped": True})
+            continue
+        if not item.formats:
+            items.append({"index": item.index, "kind": item.kind,
+                          "included": prefs.mode in (Mode.ORIGINAL, Mode.CUSTOM, Mode.IMAGES_ONLY, Mode.COMPLETE_POST)})
+            continue
+        if prefs.mode == Mode.IMAGES_ONLY:
+            items.append({"index": item.index, "kind": item.kind, "included": False})
+            continue
+        try:
+            s = select(item.formats, prefs)
+            if post.adapter == "gallery-dl":
+                s.container = served_container(post, item.index) or s.container
+        except (QualityUnavailable, ContainerIncompatible) as e:
+            alt = getattr(e, "available", None) or getattr(e, "compatible", None) or []
+            items.append({"index": item.index, "kind": item.kind, "error": str(e), "available": alt})
+            continue
+        for f in (s.video, s.audio):
+            if f is not None:
+                if f.filesize:
+                    total += f.filesize
+                else:
+                    unknown = True
+        items.append({"index": item.index, "kind": item.kind, "included": True, **s.to_dict()})
+    return {"items": items, "estimated_bytes": total or None, "estimate_partial": unknown,
+            "ok": not any("error" in i for i in items)}

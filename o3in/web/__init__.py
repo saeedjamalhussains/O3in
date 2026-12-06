@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from .. import __version__, runtime, signin, urls
 from ..update import Updater
-from ..capabilities import PLATFORM_NAMES, capabilities
+from ..capabilities import PLATFORM_NAMES, capabilities, selection_summary  # noqa: F401 (used by tests too)
 from ..adapters.gallerydl import served_container
 from ..config import SORT_BY_SITE, Config
 from ..engine import Engine, EngineError
@@ -85,39 +85,6 @@ def check_links(text_or_list) -> list[dict]:
         except urls.InvalidURL as e:
             out.append({"input": r, "ok": False, "error": str(e)})
     return out
-
-
-def selection_summary(post, prefs: Preferences) -> dict:
-    """Per-item selection plus a total estimated size; errors are reported, never downgraded."""
-    items, total, unknown = [], 0, False
-    for item in post.items:
-        if not prefs.wants(item.index):
-            items.append({"index": item.index, "kind": item.kind, "included": False, "skipped": True})
-            continue
-        if not item.formats:
-            items.append({"index": item.index, "kind": item.kind,
-                          "included": prefs.mode in (Mode.ORIGINAL, Mode.CUSTOM, Mode.IMAGES_ONLY, Mode.COMPLETE_POST)})
-            continue
-        if prefs.mode == Mode.IMAGES_ONLY:
-            items.append({"index": item.index, "kind": item.kind, "included": False})
-            continue
-        try:
-            s = select(item.formats, prefs)
-            if post.adapter == "gallery-dl":
-                s.container = served_container(post, item.index) or s.container
-        except (QualityUnavailable, ContainerIncompatible) as e:
-            alt = getattr(e, "available", None) or getattr(e, "compatible", None) or []
-            items.append({"index": item.index, "kind": item.kind, "error": str(e), "available": alt})
-            continue
-        for f in (s.video, s.audio):
-            if f is not None:
-                if f.filesize:
-                    total += f.filesize
-                else:
-                    unknown = True
-        items.append({"index": item.index, "kind": item.kind, "included": True, **s.to_dict()})
-    return {"items": items, "estimated_bytes": total or None, "estimate_partial": unknown,
-            "ok": not any("error" in i for i in items)}
 
 
 def native_look() -> str:

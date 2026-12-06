@@ -1,4 +1,4 @@
-# Builds the O3in desktop app on macOS (Apple Silicon + Intel), Windows and Linux.
+# Builds the O3in desktop app on macOS (Apple Silicon + Intel), Windows and Linux, and the Android app.
 # Every push/PR: tests + app builds uploaded as workflow artifacts.
 # Pushing a tag like v0.2.0: also publishes them as the latest GitHub release, which the README links to.
 # Only the newest builds are kept: older artifacts and older releases are deleted (tags stay).
@@ -174,9 +174,62 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
+  # The Android app: Android's own widgets around the same Python engine (Chaquopy). One APK
+  # for 64-bit phones (arm64), Android 10 and later.
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Chaquopy needs a Python of the same version as the one inside the app, to prepare packages.
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.12"
+
+      - uses: gradle/actions/setup-gradle@v4  # caches Gradle; the version comes from android/gradlew
+
+      - name: Test the engine
+        run: |
+          python -m pip install --retries 5 -e ".[dev]"
+          python -m pytest -q tests
+
+      # Optional: with a release key in the secrets, every version is signed with the same key, so
+      # it installs over the last one. Without it, the APK is signed with a throwaway debug key.
+      - name: Build the APK
+        env:
+          CHAQUOPY_BUILD_PYTHON: ${{ steps.py.outputs.python-path }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          [ -n "$ANDROID_KEYSTORE" ] || echo "::warning::No ANDROID_KEYSTORE secret: the APK is signed with a debug key, so it won't install over an earlier one."
+          for i in 1 2 3; do
+            (cd android && ./gradlew --no-daemon assembleRelease) && break
+            [ "$i" = 3 ] && exit 1
+            echo "Build failed (attempt $i of 3); trying again in $((i * 20)) seconds"; sleep $((i * 20))
+          done
+          mkdir -p dist/release
+          cp android/app/build/outputs/apk/release/app-release.apk dist/release/O3in-Android.apk
+          ls -l dist/release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: O3in-android
+          path: dist/release/*
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: app
+    needs: [app, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -228,7 +281,7 @@ jobs:
   # run going on at the same time (such as a tag's release) keeps its own.
   cleanup:
     if: github.event_name != 'pull_request'
-    needs: app
+    needs: [app, android]
     runs-on: ubuntu-latest
     permissions:
       actions: write

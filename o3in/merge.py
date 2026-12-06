@@ -20,6 +20,12 @@ class MergeError(Exception):
     pass
 
 
+# Another way to join streams without re-encoding, used where there is no ffmpeg (the Android
+# app passes in Android's own MediaMuxer). It needs merge(video, audio, out, container) and
+# extract_audio(src, out), each returning None when done or a message saying why not.
+MUXER = None
+
+
 def ffmpeg_path() -> str | None:
     return shutil.which("ffmpeg")
 
@@ -88,7 +94,20 @@ def build_merge_command(video: Path, audio: Path, out: Path, container: str) -> 
     return cmd
 
 
+def _with_muxer(out: Path, call) -> Path:
+    """Run the muxer into a temporary name, so a half-written file never looks finished."""
+    tmp = out.with_name(out.stem + ".joining" + out.suffix)
+    why = call(str(tmp))
+    if why:
+        tmp.unlink(missing_ok=True)
+        raise MergeError(str(why))
+    tmp.replace(out)
+    return out
+
+
 def merge_lossless(video: Path, audio: Path, out: Path, container: str, verify: bool = True) -> Path:
+    if MUXER is not None:
+        return _with_muxer(out, lambda tmp: MUXER.merge(str(video), str(audio), tmp, container))
     if not ffmpeg_path():
         raise MergeError("ffmpeg is not installed; streams were kept separate")
     tmp = out.with_name(out.stem + ".merging" + out.suffix)
@@ -117,6 +136,8 @@ _AUDIO_MUXERS = {"opus": "ogg", "ogg": "ogg", "m4a": "ipod", "mka": "matroska", 
 
 def extract_audio_lossless(src: Path, out: Path, verify: bool = True) -> Path:
     """Copy the first audio track out of a combined file, bit for bit (no re-encoding)."""
+    if MUXER is not None:
+        return _with_muxer(out, lambda tmp: MUXER.extract_audio(str(src), tmp))
     exe = ffmpeg_path()
     if not exe:
         raise MergeError("ffmpeg is not installed; kept the combined file")

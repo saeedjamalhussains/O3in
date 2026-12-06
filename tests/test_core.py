@@ -1151,3 +1151,91 @@ def test_saved_downloads_leave_the_queue(monkeypatch):
     assert [j.id for j in q.jobs()] == [1, 2, 3]        # still shown just after saving
     clock[0] += qmod.FORGET_AFTER
     assert [j.id for j in q.jobs()] == [2, 3]           # then forgotten; a failure stays to explain itself
+
+
+# ------------------------------------------------------------------ Android
+def test_android_bridge_keeps_nothing_and_joins_with_the_phones_muxer(tmp_path, monkeypatch):
+    import json
+    from o3in import android, merge, quality
+    monkeypatch.setattr(merge, "MUXER", None)
+    monkeypatch.setattr(quality, "_CONTAINER_SUPPORT", dict(quality._CONTAINER_SUPPORT))
+    monkeypatch.setattr(quality, "_MUX_LIMITED", False)
+    monkeypatch.setattr(android, "_state", {})
+    (tmp_path / "work").mkdir(); (tmp_path / "work" / "old-leftover").write_text("x", "utf-8")
+    joined = []
+
+    class Muxer:
+        def merge(self, v, a, out, container):
+            joined.append(container); Path(out).write_bytes(b"joined"); return None
+        def extract_audio(self, src, out):
+            return "no audio track"
+    android.start(str(tmp_path / "work"), Muxer())
+    assert not (tmp_path / "work" / "old-leftover").exists()          # nothing from last time
+    cfg = android._state["engine"].config
+    assert not (cfg.write_metadata or cfg.write_subtitles or cfg.write_thumbnail or cfg.signin)
+    assert json.loads(android.links("see https://youtu.be/abc and https://youtu.be/abc")) == ["https://youtu.be/abc"]
+    assert json.loads(android.analyse("not a link"))["reason"] == "invalid_url"
+    # the phone's muxer joins video and sound; its "no" keeps the streams separate
+    v, a = tmp_path / "v.webm", tmp_path / "a.webm"
+    v.write_bytes(b"v"); a.write_bytes(b"a")
+    assert merge.merge_lossless(v, a, tmp_path / "out.webm", "webm").read_bytes() == b"joined" and joined == ["webm"]
+    with pytest.raises(merge.MergeError):
+        merge.extract_audio_lossless(v, tmp_path / "out.m4a")
+    assert not (tmp_path / "out.joining.m4a").exists()
+    # only folders inside the work folder can be removed
+    job = tmp_path / "work" / "job-1"; job.mkdir()
+    android.release(str(job)); android.release(str(tmp_path))
+    assert not job.exists() and tmp_path.exists()
+
+
+def test_android_saves_one_mp4_and_offers_only_qualities(monkeypatch):
+    import json
+    from o3in import android, quality
+    monkeypatch.setattr(quality, "_CONTAINER_SUPPORT", dict(quality._CONTAINER_SUPPORT))
+    monkeypatch.setattr(quality, "_MUX_LIMITED", False)
+    quality.limit_containers(quality.ANDROID_CONTAINERS)
+    fmts = [V("av1", 2160, "av01.0.12M.08", tbr=9000, size=900), V("vp9", 1440, "vp09.00.50.08", size=500),
+            V("h264-1080", 1080, size=300), V("h264-720", 720, size=150),
+            A("opus", "opus", abr=160), A("aac", abr=128, size=10)]
+    s = select(fmts, Preferences())
+    assert (s.video.id, s.audio.id, s.container) == ("h264-1080", "aac", "mp4")  # MP4 only
+    assert select(fmts, Preferences(max_height=720)).video.id == "h264-720"
+    post = PostInfo(url="u", platform="youtube", id="v", title="Clip",
+                    items=[MediaItem(index=0, kind="video", formats=fmts)])
+    monkeypatch.setattr(android, "_posts", {"u": post})
+    q = android._qualities(post)
+    assert [(x["height"], x["label"]) for x in q] == [(0, "Best"), (1080, "1080p Full HD"), (720, "720p")]
+    assert q[0]["bytes"] == 310 and q[2]["bytes"] == 160
+
+
+def test_android_signin_keeps_only_that_sites_cookies_and_signs_out_cleanly(tmp_path):
+    import json
+    from o3in import android, signin
+    from o3in.engine import EngineError
+
+    class Muxer:
+        def merge(self, *a): return None
+        def extract_audio(self, *a): return None
+
+    android.start(str(tmp_path / "work"), Muxer())
+    sites = {s["id"]: s for s in json.loads(android.platforms())}
+    assert sites["instagram"]["home"].startswith("https://") and not sites["instagram"]["signed_in"]
+
+    # Without a sign-in, a private post points to Sign-ins.
+    err = android._error(EngineError("x", "login_required", platform="instagram"))
+    assert err["needs_signin"] and "Sign-ins" in err["error"]
+
+    ok = json.loads(android.set_signin("instagram", json.dumps(
+        {"instagram.com": "csrftoken=a; sessionid=s", "example.com": "other=1"})))
+    assert ok["ok"] and json.loads(android.platforms())[0]["signed_in"]
+    assert {c.name for c in signin.platform_cookies("instagram", signin.APP)} == {"csrftoken", "sessionid"}
+    cookie_file = tmp_path / "work" / "signin-instagram.txt"
+    assert "example.com" not in cookie_file.read_text() and oct(cookie_file.stat().st_mode & 0o777) == "0o600"
+
+    # A page left before signing in is not a sign-in.
+    assert not json.loads(android.set_signin("x", json.dumps({"x.com": "guest_id=1"})))["ok"]
+    assert "x" not in android._state["engine"].config.signin
+
+    assert json.loads(android.set_signin("instagram", None))["ok"]
+    assert not cookie_file.exists() and signin.platform_cookies("instagram", signin.APP) == []
+    assert "instagram" not in android._state["engine"].config.signin

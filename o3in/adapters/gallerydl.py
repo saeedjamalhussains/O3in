@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,8 @@ VIDEO_EXTS = {"mp4", "webm", "mov", "m4v", "m3u8"}
 
 
 def _cmd() -> list[str] | None:
+    if runtime.android():  # one process only: gallery-dl runs inside it (see _run_here)
+        return ["<in-process>"] if importlib.util.find_spec("gallery_dl") is not None else None
     if runtime.frozen():  # the desktop app carries gallery-dl inside itself
         return [sys.executable, runtime.GALLERY_DL_FLAG]
     exe = shutil.which("gallery-dl")
@@ -33,6 +36,35 @@ def _cmd() -> list[str] | None:
     if importlib.util.find_spec("gallery_dl") is not None:
         return [sys.executable, "-m", "gallery_dl"]
     return None
+
+
+_HERE = threading.Lock()
+
+
+def _run_here(args: list[str]) -> subprocess.CompletedProcess:
+    """Run gallery-dl inside this process, where starting another one isn't possible (Android).
+    One at a time: gallery-dl keeps its settings, arguments and output in shared globals."""
+    import contextlib
+    import io
+    import logging
+    import gallery_dl
+    from gallery_dl import config as gconfig
+    out, err = io.StringIO(), io.StringIO()
+    with _HERE:
+        handlers, argv = list(logging.root.handlers), sys.argv
+        gconfig.clear()  # nothing from an earlier run (its folder, its --range) carries over
+        sys.argv = ["gallery-dl", *args]
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    code = gallery_dl.main() or 0
+                except SystemExit as e:
+                    code = e.code if isinstance(e.code, int) else 1
+        finally:
+            sys.argv = argv
+            logging.root.handlers[:] = handlers
+            gconfig.clear()
+    return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
 
 
 def parse_dump(lines: list) -> tuple[dict, list[dict]]:
@@ -155,6 +187,9 @@ class GalleryDlAdapter(Adapter):
         # The only sign-in used is the browser the person chose for this platform.
         browser = self.browser_for(platform) if platform else None
         auth = signin.gallerydl_args(browser, platform) if browser else []
+        if runtime.android():
+            # No cache file of sessions or tokens: nothing is kept between downloads on the phone.
+            return _run_here(["--config-ignore", "--no-colors", "-o", "cache.file=null"] + auth + args)
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}  # Windows defaults to a legacy code page
         return subprocess.run(base + ["--config-ignore", "--no-colors"] + auth + args,
                               capture_output=True, text=True, encoding="utf-8", errors="replace",

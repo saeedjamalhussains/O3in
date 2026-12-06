@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.2.1</b> · Mac · Windows · Linux<br>
+  <b>Version 1.2.1</b> · Mac · Windows · Linux · Android<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
 </p>
 
@@ -23,6 +23,7 @@
 | **Windows** 10 or 11 | [**O3in-Windows-Setup.exe**](https://github.com/saeedjamalhussains/O3in/releases/latest/download/O3in-Windows-Setup.exe) |
 | **Windows**, without installation | [**O3in-Windows-Portable.zip**](https://github.com/saeedjamalhussains/O3in/releases/latest/download/O3in-Windows-Portable.zip) |
 | **Linux** | [**O3in-Linux-x64.tar.gz**](https://github.com/saeedjamalhussains/O3in/releases/latest/download/O3in-Linux-x64.tar.gz) |
+| **Android** 10 or later | [**O3in-Android.apk**](https://github.com/saeedjamalhussains/O3in/releases/latest/download/O3in-Android.apk) |
 
 Everything O3in needs is inside the file. You don't install anything else.
 
@@ -95,6 +96,22 @@ O3in's window needs WebKitGTK. Without it, O3in opens in your web browser instea
 | Fedora | `sudo dnf install webkit2gtk4.1` |
 | Arch, Manjaro | `sudo pacman -S webkit2gtk-4.1` |
 
+### Android
+
+1. On your phone, download **O3in-Android.apk**.
+2. Open it. If Android asks, allow your browser to install apps, then tap **Install**.
+3. Open **O3in**.
+
+To save a post, tap **Share** in Instagram, YouTube, X or any app, and choose **O3in**. Or paste the link.
+
+On Android, O3in keeps it simple:
+- Every video is saved as one **MP4**. You only choose the quality (**Best**, 1080p, 720p…).
+- Files go to **Downloads/O3in**. Tap **Change** to pick another folder.
+- Downloads keep going in the background, with progress in a notification.
+- Nothing is remembered: no history and no account.
+
+**Sign-ins on Android.** For stories, private accounts you follow and age-restricted videos, tap **Sign-ins**, choose the site and sign in on its own page inside O3in. You type your password into the site, never into O3in. Each sign-in is used only for its own site and stays on your phone. **Sign out** deletes it. Android doesn't let apps read your browser's sign-ins, so you sign in once inside O3in. Google may refuse sign-ins inside apps, so YouTube sign-in may not work.
+
 ## Update or remove
 
 O3in checks for new versions by itself. When one is ready, click **Update**, then **Restart now**. If O3in can't update itself (for example, a Mac app opened outside **Applications**), it tells you why and offers the download.
@@ -104,6 +121,7 @@ O3in checks for new versions by itself. When one is ready, click **Update**, the
 | **Mac** | Move **O3in** from **Applications** to the **Bin**. |
 | **Windows** | **Settings → Apps**, find **O3in**, choose **Uninstall**. For the portable copy, delete its folder. |
 | **Linux** | Run `~/.local/share/o3in/install.sh --uninstall` |
+| **Android** | Touch and hold **O3in**, then choose **Uninstall**. |
 
 ## More
 

@@ -10,6 +10,11 @@ from pathlib import Path
 GALLERY_DL_FLAG = "--o3in-gallery-dl"
 
 
+def android() -> bool:
+    """True inside the Android app (Python runs in the app's own process; no subprocesses, no ffmpeg)."""
+    return hasattr(sys, "getandroidapilevel") or "ANDROID_ROOT" in os.environ and "ANDROID_DATA" in os.environ
+
+
 def frozen() -> bool:
     """True inside the packaged desktop app (PyInstaller)."""
     return bool(getattr(sys, "frozen", False))

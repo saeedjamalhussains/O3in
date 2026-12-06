@@ -39,6 +39,8 @@ PLATFORMS = {
 
 
 def browser_name(b: str | None) -> str:
+    if b == "app":
+        return "O3in"
     return BROWSERS.get(b or "", b or "")
 
 
@@ -114,8 +116,57 @@ def default_browser() -> str | None:
     return installed[0] if installed else None
 
 
+# Sign-ins made inside the app itself (the Android app's sign-in page), as "app" in place of a
+# browser name. Their cookies are handed in by the app and only kept in memory here.
+APP = "app"
+_APP_COOKIES: dict[str, list] = {}
+_APP_FILES: dict[str, Path] = {}
+
+
+def set_app_signin(platform: str, cookies: dict[str, str] | None, folder: Path | None = None) -> list:
+    """Use these cookies ({domain: "name=value; ..."}) for `platform`; None signs out. Only the
+    platform's own domains are kept. gallery-dl needs a cookies file: it goes in `folder` (the
+    app's private work folder) and is deleted on sign-out. Returns the cookies kept."""
+    import http.cookiejar
+    old = _APP_FILES.pop(platform, None)
+    if old:
+        old.unlink(missing_ok=True)
+    domains = PLATFORMS.get(platform, (None, None, ()))[2]
+    jar = []
+    for domain, header in (cookies or {}).items():
+        d = domain if domain.startswith(".") else "." + domain.lstrip(".")
+        if not _on_domains(d, domains):
+            continue
+        for part in (header or "").split(";"):
+            name, eq, value = part.strip().partition("=")
+            if eq and name:
+                jar.append(http.cookiejar.Cookie(0, name, value, None, False, d, True, True, "/", True,
+                                                 True, None, False, None, None, {}))
+    if jar:
+        _APP_COOKIES[platform] = jar
+        if folder is not None:
+            f = Path(folder) / f"signin-{platform}.txt"
+            lines = ["# Netscape HTTP Cookie File"] + [
+                f"{c.domain}\tTRUE\t/\tTRUE\t0\t{c.name}\t{c.value}" for c in jar]
+            f.write_text("\n".join(lines) + "\n", "utf-8")
+            f.chmod(0o600)
+            _APP_FILES[platform] = f
+    else:
+        _APP_COOKIES.pop(platform, None)
+    return jar
+
+
+def app_signed_in(platform: str) -> bool:
+    need = PLATFORMS.get(platform, (None, None, (), ()))[3]
+    names = {c.name for c in _APP_COOKIES.get(platform, [])}
+    return bool(names) and any(n in names for n in need)
+
+
 def gallerydl_args(browser: str, platform: str | None = None) -> list[str]:
     """Only the platform's own cookies are read (gallery-dl filters them in the browser's database)."""
+    if browser == APP:
+        f = _APP_FILES.get(platform or "")
+        return ["--cookies", str(f)] if f else []
     domains = PLATFORMS.get(platform or "", (None, None, ()))[2]
     return ["--cookies-from-browser", f"{browser}/{domains[0]}" if domains else browser]
 
@@ -145,6 +196,8 @@ def forget_cookies() -> None:
 def platform_cookies(platform: str, browser: str) -> list:
     """The browser's cookies for this platform's domains only. Kept in memory (never on disk)
     for a few minutes, so the browser's cookie store isn't decrypted for every request."""
+    if browser == APP:
+        return list(_APP_COOKIES.get(platform, []))
     key = (platform, browser)
     with _CACHE_LOCK:
         hit = _CACHE.get(key)

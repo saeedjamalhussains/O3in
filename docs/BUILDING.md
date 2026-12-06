@@ -48,8 +48,30 @@ python3 -m venv .venv-build
 | Mac | `O3in-macOS-AppleSilicon.dmg` or `O3in-macOS-Intel.dmg` |
 | Windows | `O3in-Windows-Setup.exe` (needs [Inno Setup](https://jrsoftware.org/isinfo.php)) and `O3in-Windows-Portable.zip` |
 | Linux | `O3in-Linux-x64.tar.gz` |
+| Android | `O3in-Android.apk` (see below) |
 
 The file names have no version number, so the README's download links always point to the newest release.
+
+## The Android app
+
+The Android app (`android/`) is a small Kotlin app built from Android's own widgets, with no
+support libraries. It runs O3in's Python engine inside the app with [Chaquopy](https://chaquo.com/chaquopy/),
+and joins video and sound with Android's own MediaMuxer instead of ffmpeg, so every video is one MP4.
+`o3in/android.py` is the bridge between the two.
+
+Sign-ins on Android happen on each site's own page in a web view (`LoginActivity`). When the person
+taps **Done**, the app reads only that site's cookies from the web view's private storage and hands
+them to the engine (`android.set_signin`). They are held in memory, plus a private cookies file for
+gallery-dl that is deleted on sign-out. Android doesn't let apps read another app's browser cookies.
+
+You need JDK 17, the Android SDK (API 35) and Python 3.12. Gradle comes with the project:
+
+```bash
+cd android && ./gradlew assembleRelease   # the result is app/build/outputs/apk/release/app-release.apk
+```
+
+Set `CHAQUOPY_BUILD_PYTHON` to your Python 3.12 if it isn't the first `python3.12` on your PATH.
+The APK holds only the 64-bit ARM (arm64) build, which nearly every phone uses.
 
 ## Releases
 
@@ -107,6 +129,27 @@ Without them, the Windows app is not signed.
 </details>
 
 <details>
+<summary><b>Android: a release key</b></summary>
+
+Android only installs a new version over an old one when both are signed with the same key. Make a key once and keep it safe:
+
+```bash
+keytool -genkeypair -v -keystore o3in-release.jks -alias o3in -keyalg RSA -keysize 4096 -validity 10000
+base64 -i o3in-release.jks | pbcopy
+```
+
+| Secret | What it is |
+|---|---|
+| `ANDROID_KEYSTORE` | The `.jks` file as base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore password |
+| `ANDROID_KEY_ALIAS` | The key's alias (`o3in` above) |
+| `ANDROID_KEY_PASSWORD` | The key's password, if it differs from the keystore's |
+
+Without them, the APK is signed with a throwaway debug key, and each new version must be installed after removing the old one.
+
+</details>
+
+<details>
 <summary><b>Signed checksums</b></summary>
 
 Every release has `SHA256SUMS.txt`. With these secrets it is also signed with GPG:
@@ -131,8 +174,10 @@ o3in/
   merge.py       joins video and sound with ffmpeg (no re-encoding), checks files with ffprobe
   signin.py      per-site sign-in from your browser, read on your computer only
   update.py      in-app updates from GitHub releases
+  android.py     the bridge the Android app calls
   queue.py       the download queue, with retries
   runtime.py     finds the bundled tools inside the app
+android/         the Android app (Kotlin, Android's own widgets, Chaquopy)
 packaging/       the app recipe, icons, Windows installer, Linux installer
 scripts/         build_app.py, fetch_ffmpeg.py, make_icons.py
 tests/           the tests (pytest)

@@ -239,6 +239,34 @@ _CONTAINER_SUPPORT = {
 }
 _AUDIO_CONTAINER = {"aac": "m4a", "alac": "m4a", "opus": "opus", "vorbis": "ogg", "flac": "flac", "mp3": "mp3"}
 
+# The Android app saves every download as one MP4, joined by Android's own muxer (no ffmpeg on
+# phones): H.264 or HEVC video with AAC sound, all copied as they are.
+ANDROID_CONTAINERS = {"mp4": ({"h264", "hevc"}, {"aac"})}
+_MUX_LIMITED = False
+
+
+def limit_containers(table: dict) -> None:
+    """Only make these containers (the Android app). Video and sound are chosen among the
+    codecs they hold, so the result is always one file; other codecs are used only when the
+    source offers nothing else."""
+    global _CONTAINER_SUPPORT, _MUX_LIMITED
+    _CONTAINER_SUPPORT = dict(table)
+    _MUX_LIMITED = True
+
+
+def joinable(f: MediaFormat) -> bool:
+    """Whether this video fits one of the allowed containers (always true without limits)."""
+    if not _MUX_LIMITED:
+        return True
+    vf, af = codec_family(f.vcodec), codec_family(f.acodec) if f.is_muxed else None
+    return any((vs is None or vf in vs) and (af is None or as_ is None or af in as_)
+               for vs, as_ in _CONTAINER_SUPPORT.values())
+
+
+def _audio_fits(f: MediaFormat) -> bool:
+    af = codec_family(f.acodec)
+    return any(as_ is None or af in as_ for _, as_ in _CONTAINER_SUPPORT.values())
+
 
 def compatible_containers(video: MediaFormat | None, audio: MediaFormat | None) -> list[str]:
     vf = codec_family(video.vcodec) if video else None
@@ -268,6 +296,8 @@ def choose_container(video, audio, requested: str | None) -> str:
     af = codec_family((audio or video).acodec) if (audio or video) else None
     if video is None:
         return options[0]
+    if _MUX_LIMITED and "mkv" not in _CONTAINER_SUPPORT:
+        return options[0] if options else "mkv"  # no container fits: the streams stay separate
     # Prefer the most widely playable container that keeps everything lossless.
     if vf in ("h264", "hevc") and af in (None, "aac", "alac", "ac3", "eac3", "mp3"):
         return "mp4"
@@ -347,6 +377,8 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
 
     # ---- audio
     audio_pool = audios or muxed_audio
+    if _MUX_LIMITED:
+        audio_pool = [f for f in audio_pool if _audio_fits(f)] or audio_pool
     if p.acodec:
         audio_pool = [f for f in audio_pool if codec_family(f.acodec) == p.acodec.lower()]
         if not audio_pool:
@@ -390,6 +422,9 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
         # No separate audio exists, so a silent video would need a second, whole video file
         # just for its sound. Choose among the videos that already carry audio.
         candidates = [f for f in candidates if f.is_muxed]
+
+    if _MUX_LIMITED:
+        candidates = [f for f in candidates if joinable(f)] or candidates
 
     if p.mode == Mode.DATA_SAVER:
         # Smallest representation that is still >= 360p if any exist; no re-encoding.
