@@ -21,7 +21,7 @@ def capabilities(post: PostInfo) -> dict:
     has_images = any(i.kind == "image" for i in post.items)
     has_video, has_audio = bool(videos), bool(audios)
 
-    heights = _uniq_sorted(f.short_side for f in videos)
+    heights = _uniq_sorted(f.resolution for f in videos)
     ranges = _uniq_sorted(((f.dynamic_range or "SDR").upper() for f in videos),
                           key=lambda r: DYNAMIC_RANGE_RANK.get(r, 0))
     fps = _uniq_sorted(round(f.fps) for f in videos if f.fps)

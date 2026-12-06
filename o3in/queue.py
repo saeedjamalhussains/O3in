@@ -13,6 +13,9 @@ from .engine import Engine, EngineError
 from .quality import Preferences
 
 TERMINAL = {"done", "failed", "cancelled"}
+# O3in keeps no download history: a saved or cancelled download leaves the queue this many
+# seconds after it ends (time to see "Saved" and open its folder). Failed ones stay, to show why.
+FORGET_AFTER = 10
 
 
 @dataclass
@@ -35,9 +38,45 @@ class Job:
     thumbnail: str | None = None
     folder: str | None = None  # where this download goes, fixed when it was added
     _post: object = field(default=None, repr=False)
+    # Progress over the whole download: a video and its sound, or every item of a carousel, are
+    # separate files. Without this the bar would start again at 0% for each one.
+    expected: int | None = None  # bytes of everything chosen, when the site says
+    finished: int = 0  # bytes of the files already done
+    shown: float | None = None  # the percent last shown; it never goes back
+    ended: float | None = None  # when it was saved or cancelled (time.monotonic)
+
+    def progress(self, d: dict) -> None:
+        status = d.get("status")
+        if status == "planned":
+            self.expected = d.get("expected_bytes") or None
+            return
+        if status == "finished":
+            self.finished += self.total or self.downloaded
+            self.downloaded, self.total = 0, None
+        else:
+            if d.get("downloaded_bytes") is not None:
+                self.downloaded = d["downloaded_bytes"]
+            self.total = d.get("total_bytes") or d.get("total_bytes_estimate") or self.total
+        self.speed = d.get("speed") if status != "finished" else self.speed
+        if not self.expected and self.finished:
+            # Several files of unknown total size: a percent would only be for this one file and
+            # would start again at 0 for the next, so show that it is working instead.
+            self.shown = self.eta = None
+            return
+        whole = max(self.expected or 0, self.finished + (self.total or 0))
+        if not whole:
+            return
+        left = max(0, whole - self.finished - self.downloaded)
+        self.eta = left / self.speed if self.speed else d.get("eta")
+        pct = min(99.9, 100 * (self.finished + self.downloaded) / whole)
+        self.shown = round(max(self.shown or 0, pct), 1)
+
+    def reset_progress(self) -> None:
+        self.downloaded, self.total, self.speed, self.eta = 0, None, None, None
+        self.expected, self.finished, self.shown = None, 0, None
 
     def to_dict(self) -> dict:
-        pct = round(100 * self.downloaded / self.total, 1) if self.total else None
+        pct = 100.0 if self.status == "done" else self.shown
         return {"id": self.id, "url": self.url, "mode": self.prefs.mode.value, "status": self.status,
                 "title": self.title, "platform": self.platform, "percent": pct,
                 "speed": self.speed, "eta": self.eta, "attempts": self.attempts,
@@ -49,6 +88,7 @@ class DownloadQueue:
     def __init__(self, engine: Engine, concurrency: int | None = None, retries: int | None = None):
         self.engine = engine
         self.retries = engine.config.retries if retries is None else retries
+        self.forget_after = FORGET_AFTER
         self._pool = ThreadPoolExecutor(max_workers=max(1, concurrency or engine.config.concurrency))
         self._ids = itertools.count(1)
         self._jobs: dict[int, Job] = {}
@@ -67,6 +107,10 @@ class DownloadQueue:
 
     def jobs(self) -> list[Job]:
         with self._lock:
+            now = time.monotonic()
+            for job_id in [i for i, j in self._jobs.items() if j.status in ("done", "cancelled")
+                           and now - (j.ended or now) >= self.forget_after]:
+                del self._jobs[job_id]
             return list(self._jobs.values())
 
     def pause(self) -> None:
@@ -83,7 +127,7 @@ class DownloadQueue:
     def cancel(self, job_id: int) -> bool:
         job = self._jobs.get(job_id)
         if job and job.status == "queued":
-            job.status = "cancelled"
+            job.status, job.ended = "cancelled", time.monotonic()
             return True
         return False
 
@@ -94,13 +138,9 @@ class DownloadQueue:
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
-    def _progress(self, job: Job):
-        def cb(d: dict):
-            if d.get("downloaded_bytes") is not None:
-                job.downloaded = d["downloaded_bytes"]
-            job.total = d.get("total_bytes") or d.get("total_bytes_estimate") or job.total
-            job.speed, job.eta = d.get("speed"), d.get("eta")
-        return cb
+    @staticmethod
+    def _progress(job: Job):
+        return job.progress
 
     def _run(self, job: Job) -> None:
         self._running.wait()
@@ -115,10 +155,11 @@ class DownloadQueue:
                 job.title, job.platform = post.title or post.id, post.platform
                 job.thumbnail = (post.thumbnails or [None])[0]
                 job.status = "downloading"
+                job.reset_progress()
                 res = self.engine.download(post, job.prefs, self._progress(job), root=job.folder)
                 job.files = [str(f) for f in res.files]
                 job.notes = res.notes
-                job.status = "done"
+                job.status, job.ended = "done", time.monotonic()
                 return
             except EngineError as e:
                 # Validation, quality and access errors are deterministic: do not retry.

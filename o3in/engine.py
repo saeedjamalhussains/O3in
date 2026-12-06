@@ -161,12 +161,12 @@ class Engine:
         dest = safe_join(Path(root or self.config.download_dir).expanduser(), *folder)
         return dest, name
 
+    @staticmethod
+    def _expected_bytes(selections: dict[int, Selection]) -> int:
+        return sum(f.filesize for s in selections.values() for f in (s.video, s.audio) if f and f.filesize)
+
     def _check_storage(self, dest: Path, selections: dict[int, Selection]) -> None:
-        total = 0
-        for s in selections.values():
-            for f in (s.video, s.audio):
-                if f and f.filesize:
-                    total += f.filesize
+        total = self._expected_bytes(selections)
         probe = dest
         while not probe.exists():
             probe = probe.parent
@@ -183,6 +183,8 @@ class Engine:
         except OSError as e:
             raise EngineError(f"O3in can't save to {dest}: {e.strerror or e}. Choose another folder.") from e
         self._check_storage(dest, selections)
+        if progress:  # the size of everything chosen, so progress covers the whole download
+            progress({"status": "planned", "expected_bytes": self._expected_bytes(selections) or None})
 
         complete = prefs.mode == Mode.COMPLETE_POST
         has_images = any(i.kind == "image" and prefs.wants(i.index) for i in post.items)

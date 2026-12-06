@@ -32,6 +32,9 @@ class Mode(str, Enum):
 
 DYNAMIC_RANGE_RANK = {"SDR": 0, "HLG": 1, "HDR10": 2, "HDR": 2, "HDR10+": 3, "DV": 4}
 STANDARD_HEIGHTS = (144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
+# The heights resolutions are known by. Films are often wider than 16:9 (3840x1608, 1920x800),
+# so their short side alone would read as "1608p"; they are named by their width's class instead.
+STANDARD_HEIGHTS = (144, 240, 360, 480, 720, 1080, 1440, 2160, 4320)
 RESOLUTION_LABELS = {1080: "1080p Full HD", 1440: "1440p QHD", 2160: "2160p 4K UHD", 4320: "4320p 8K UHD"}
 
 
@@ -99,9 +102,21 @@ class MediaFormat:
             return min(self.width, self.height)  # portrait shorts report 1080x1920
         return self.height
 
+    @property
+    def resolution(self) -> int | None:
+        """The resolution people know this video by: 3840x2026 is 2160p (4K), not 2026p."""
+        short = self.short_side
+        if not (self.width and self.height and short):
+            return short
+        long = max(self.width, self.height)
+        for std in reversed(STANDARD_HEIGHTS):
+            if std > short and long >= round(std * 16 / 9) * 0.97:
+                return std
+        return short
+
     def video_key(self):
         return (
-            self.short_side or 0,
+            self.resolution or 0,
             DYNAMIC_RANGE_RANK.get((self.dynamic_range or "SDR").upper(), 0),
             self.fps or 0,
             self.tbr or 0,
@@ -119,7 +134,7 @@ class MediaFormat:
 
     def label(self) -> str:
         if self.has_video:
-            h = self.short_side or 0
+            h = self.resolution or 0
             res = RESOLUTION_LABELS.get(h, f"{h}p")
             fps = f"{self.fps:g}fps" if self.fps else ""
             parts = [res, fps, self.dynamic_range or "SDR", codec_family(self.vcodec) or ""]
@@ -134,6 +149,7 @@ class MediaFormat:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["label"] = self.label()
+        d["resolution"] = self.resolution
         return d
 
 
@@ -276,9 +292,9 @@ def _available(formats: list[MediaFormat]) -> list[str]:
 def _filter_video(videos: list[MediaFormat], p: Preferences) -> list[MediaFormat]:
     out = videos
     if p.exact_height:
-        out = [f for f in out if f.short_side == p.exact_height]
+        out = [f for f in out if f.resolution == p.exact_height]
     if p.max_height:
-        out = [f for f in out if (f.short_side or 0) <= p.max_height]
+        out = [f for f in out if (f.resolution or 0) <= p.max_height]
     if p.dynamic_range:
         want = p.dynamic_range.upper()
         out = [f for f in out if (f.dynamic_range or "SDR").upper() == want]
@@ -377,8 +393,8 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
 
     if p.mode == Mode.DATA_SAVER:
         # Smallest representation that is still >= 360p if any exist; no re-encoding.
-        floor = [f for f in candidates if (f.short_side or 0) >= 360] or candidates
-        video = min(floor, key=lambda f: (f.filesize or float("inf"), f.tbr or float("inf"), f.short_side or 0))
+        floor = [f for f in candidates if (f.resolution or 0) >= 360] or candidates
+        video = min(floor, key=lambda f: (f.filesize or float("inf"), f.tbr or float("inf"), f.resolution or 0))
         notes.append("Data saver: the smallest version at 360p or better.")
     else:
         video = max(candidates, key=MediaFormat.video_key)

@@ -124,6 +124,18 @@ def test_portrait_shorts_use_short_side():
     assert s.video.id == "a" and s.video.label().startswith("1080p")
 
 
+def test_wide_films_are_named_by_their_resolution_class():
+    from o3in.quality import MediaFormat
+    size = lambda w, h: MediaFormat(id="v", width=w, height=h, vcodec="avc1").resolution
+    assert size(3840, 2026) == size(3840, 1608) == size(4096, 2160) == 2160
+    assert size(1920, 800) == 1080 and size(2560, 1072) == 1440 and size(1280, 544) == 720
+    assert size(1080, 1920) == size(1080, 2400) == 1080  # tall phone videos keep their own size
+    assert size(720, 576) == 576 and size(640, 480) == 480
+    wide = MediaFormat(id="w", width=3840, height=2026, vcodec="avc1")
+    assert wide.label().startswith("2160p 4K") and wide.to_dict()["resolution"] == 2160
+    assert select([wide, A("x")], Preferences(mode=Mode.CUSTOM, exact_height=2160)).video.id == "w"
+
+
 def test_container_compat():
     h264, vp9, aac, opus = V("v", 1080), V("v", 1080, "vp9"), A("a"), A("a", "opus")
     assert select([h264, aac]).container == "mp4"
@@ -1063,3 +1075,49 @@ def test_page_takes_the_look_of_this_system():
     assert 'data-os="__O3IN_OS__"' in html
     for look in ("mac", "win", "linux"):
         assert f"[data-os={look}]" in html
+
+
+def test_progress_covers_the_whole_download_and_never_goes_back():
+    from o3in.queue import Job
+    j = Job(1, "u", Preferences())
+    pct = lambda: j.to_dict()["percent"]
+    j.progress({"status": "planned", "expected_bytes": 1000})
+    j.progress({"status": "downloading", "downloaded_bytes": 450, "total_bytes": 900, "speed": 100})
+    assert pct() == 45.0 and abs(j.eta - 5.5) < 0.01  # 550 bytes left at 100 a second
+    j.progress({"status": "finished"})                   # the video is done; the sound starts
+    j.progress({"status": "downloading", "downloaded_bytes": 0, "total_bytes": 100})
+    assert pct() == 90.0                                  # not back to 0%
+    j.progress({"status": "downloading", "downloaded_bytes": 50, "total_bytes_estimate": 100})
+    assert pct() == 95.0
+    j.progress({"status": "downloading", "downloaded_bytes": 40, "total_bytes_estimate": 400})  # estimate grew
+    assert pct() == 95.0                                  # held, not dropped
+    j.status = "done"
+    assert pct() == 100.0
+
+
+def test_progress_without_a_known_size_still_only_moves_forward():
+    from o3in.queue import Job
+    j = Job(1, "u", Preferences())
+    j.progress({"status": "planned", "expected_bytes": None})
+    assert j.to_dict()["percent"] is None                  # unknown: the window shows a moving bar
+    j.progress({"status": "downloading", "downloaded_bytes": 80, "total_bytes": 100})
+    j.progress({"status": "finished"})
+    j.progress({"status": "downloading", "downloaded_bytes": 10, "total_bytes": 100})
+    assert j.to_dict()["percent"] is None                  # a second file of unknown size: no jumping back to 10%
+    j.reset_progress()
+    assert j.to_dict()["percent"] is None
+
+
+def test_saved_downloads_leave_the_queue(monkeypatch):
+    from o3in import queue as qmod
+    clock = [1000.0]
+    monkeypatch.setattr(qmod.time, "monotonic", lambda: clock[0])
+    q = qmod.DownloadQueue.__new__(qmod.DownloadQueue)
+    q._lock, q.forget_after = qmod.threading.Lock(), qmod.FORGET_AFTER
+    done, failed, running = (qmod.Job(i, "u", Preferences()) for i in (1, 2, 3))
+    done.status, done.ended = "done", clock[0]
+    failed.status, running.status = "failed", "downloading"
+    q._jobs = {1: done, 2: failed, 3: running}
+    assert [j.id for j in q.jobs()] == [1, 2, 3]        # still shown just after saving
+    clock[0] += qmod.FORGET_AFTER
+    assert [j.id for j in q.jobs()] == [2, 3]           # then forgotten; a failure stays to explain itself

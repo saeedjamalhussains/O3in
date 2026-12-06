@@ -190,6 +190,7 @@ a.btn-q{text-decoration:none;display:inline-block}
 .bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
 .bar.ind i{width:30%;animation:ind 1.2s ease-in-out infinite}
 @keyframes ind{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+@media (prefers-reduced-motion:reduce){.bar.ind i{animation:none;width:100%;opacity:.45}.bar i{transition:none}}
 .files{font-size:12px;color:var(--muted);margin-top:4px;word-break:break-all}
 .empty{padding:48px 16px;text-align:center;color:var(--muted)}
 .empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
@@ -373,8 +374,8 @@ img{-webkit-user-drag:none}
   <!-- QUEUE -->
   <section id="tab-queue" hidden>
     <div class="card" style="margin-top:0">
-      <div class="toolbar"><span class="sub" id="qsum">No downloads yet</span><button class="btn" id="pause" type="button">Pause queue</button></div>
-      <div id="jobs"><div class="empty"><b>No downloads yet</b>Paste a link on the Download tab to start.</div></div>
+      <div class="toolbar"><span class="sub" id="qsum">Nothing in the queue</span><button class="btn" id="pause" type="button">Pause queue</button></div>
+      <div id="jobs"><div class="empty"><b>Nothing in the queue</b>Paste a link on the Download tab to start.</div></div>
     </div>
   </section>
 
@@ -766,14 +767,14 @@ function formatsRow(p) {
   const multi = p.items.length > 1;
   const vHead = `<div class="fmt head"><span>Quality</span><span>Frame rate</span><span>Codec</span><span>Range</span><span>Type</span><span class="r">Size</span></div>`;
   const aHead = `<div class="fmt aud head"><span>Codec</span><span>Bitrate</span><span>Details</span><span>Type</span><span class="r">Size</span></div>`;
-  const vRow = (i, f, n) => { const h = f.width && f.height ? Math.min(f.width, f.height) : f.height;
+  const vRow = (i, f, n) => { const h = f.resolution ?? (f.width && f.height ? Math.min(f.width, f.height) : f.height);
     return `<div class="fmt${n % 2 ? " alt" : ""}" data-f="${i.index}:${esc(f.id)}"><span><b>${h ? (resShort(h) ? `${resShort(h)} · ${h}p` : h+"p") : "Video"}</b>${isA(f) ? ` <span class="dim">+ sound</span>` : ""}</span>
       <span>${f.fps ? Math.round(f.fps)+" fps" : "—"}</span><span>${esc(vcod(f.vcodec))}</span><span>${esc(drName(f.dynamic_range || "SDR"))}</span>
       <span class="dim">.${esc(f.ext || "?")}</span><span class="r">${size(f.filesize) || "—"}</span></div>`; };
   const aRow = (i, f, n) => `<div class="fmt aud${n % 2 ? " alt" : ""}" data-f="${i.index}:${esc(f.id)}"><span><b>${esc(acod(f.acodec))}</b></span>
       <span>${f.abr ? Math.round(f.abr)+" kbps" : "—"}</span><span class="dim">${esc(audioDetails(f) || "—")}</span>
       <span class="dim">.${esc(f.ext || "?")}</span><span class="r">${size(f.filesize) || "—"}</span></div>`;
-  const byQ = (a, b) => ((b.height||0) - (a.height||0)) || ((b.fps||0) - (a.fps||0)) || ((b.tbr||0) - (a.tbr||0));
+  const byQ = (a, b) => ((b.resolution||b.height||0) - (a.resolution||a.height||0)) || ((b.fps||0) - (a.fps||0)) || ((b.tbr||0) - (a.tbr||0));
   const body = p.items.map(i => {
     const v = i.formats.filter(isV).sort(byQ), a = i.formats.filter(f => !isV(f) && isA(f)).sort((x, y) => (y.abr||0) - (x.abr||0));
     let out = multi ? `<div class="fgroup">Item ${i.index + 1}${i.kind === "image" ? " · image" : ""}</div>` : "";
@@ -815,7 +816,7 @@ const vcod = c => { const x = (c||"").toLowerCase(); return x.startsWith("avc")|
 const acod = c => { const x = (c||"").toLowerCase(); return x.startsWith("mp4a")||x==="aac" ? "AAC" : x.startsWith("opus") ? "Opus" : x.startsWith("flac") ? "FLAC" : x.split(".")[0].toUpperCase(); };
 function vLabel(f) {
   if (!f) return "";
-  const h = f.width && f.height ? Math.min(f.width, f.height) : f.height;
+  const h = f.resolution ?? (f.width && f.height ? Math.min(f.width, f.height) : f.height);
   return [resShort(h) ? `${resShort(h)} · ${h}p` : h+"p", f.fps ? Math.round(f.fps)+"fps" : "", f.dynamic_range && f.dynamic_range !== "SDR" ? drName(f.dynamic_range) : "", vcod(f.vcodec)].filter(Boolean).join(" · ");
 }
 function aLabel(f) { return f ? [acod(f.acodec), f.abr ? Math.round(f.abr)+" kbps" : ""].filter(Boolean).join(" ") : ""; }
@@ -885,33 +886,77 @@ const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Do
 const REVEAL = navigator.platform.startsWith("Mac") ? "Show in Finder" : navigator.platform.startsWith("Win") ? "Show in Explorer" : "Show in folder";
 const MODE = { original:"Best quality", custom:"Custom quality", balanced:"Balanced", data_saver:"Data saver", video_only:"Video only", audio_only:"Audio only", images_only:"Images only", complete_post:"Complete post" };
 const left = s => s >= 3600 ? `${s/3600|0} h ${Math.round(s%3600/60)} min left` : s >= 60 ? `${Math.round(s/60)} min left` : `${Math.max(1, Math.round(s))} s left`;
+// Rows are updated in place, not rebuilt on every refresh, so progress bars glide forward and
+// the moving "working" bar keeps its rhythm instead of jumping back to the start each second.
+function jobParts(j) {
+  const live = j.status === "downloading" || j.status === "analysing";
+  const cls = j.status === "failed" ? "err" : j.status === "done" ? "ok" : live ? "live" : "";
+  const dl = j.status === "downloading";
+  const info = [PNAME[j.platform] || j.platform || "", MODE[j.mode] || j.mode,
+    dl && j.percent != null ? Math.floor(j.percent)+"%" : "", dl && j.speed ? size(j.speed)+"/s" : "",
+    dl && j.eta ? left(j.eta) : "", j.attempts > 1 && j.status !== "done" ? `try ${j.attempts}` : ""].filter(Boolean).join(" · ");
+  const bar = dl ? (j.percent != null ? "pct" : "ind") : j.status === "analysing" ? "ind" : "";
+  const saved = j.status === "done" && j.files.length;
+  const shape = JSON.stringify([j.status, j.title, j.url, j.thumbnail, j.error, j.reason, j.notes, j.files, bar]);
+  const html = `<div class="th">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</div>
+    <div style="min-width:0"><div class="t" title="${esc(j.title || j.url)}">${esc(j.title || j.url)}</div>
+      <div class="sub"><span class="st ${cls}">${STATUS[j.status]||esc(j.status)}</span><span class="mt"></span></div>
+      ${bar ? `<div class="bar${bar === "ind" ? " ind" : ""}"><i></i></div>` : ""}
+      ${j.error ? `<div class="err" style="font-size:13px;margin-top:4px">${esc(j.error)}${["login_required","private","age_restricted","not_public","signin_failed"].includes(j.reason) ? ` <a href="#" data-go-signin style="color:var(--accent);font-weight:600">Set up sign-in</a>` : ""}</div>` : ""}
+      ${(j.notes||[]).map(n => `<div class="sub" style="font-size:12px">${esc(n)}</div>`).join("")}
+      ${saved ? `<div class="files">${esc(j.files[0].split(/[\\/]/).pop())}${j.files.length>1?` and ${j.files.length-1} more file${j.files.length>2?"s":""}`:""}</div>` : ""}</div>
+    <div class="acts">${saved ? `<button class="btn" type="button" data-reveal="${j.id}">${REVEAL}</button>` : ""}${j.status==="queued" ? `<button class="btn-q" type="button" data-cancel="${j.id}">Cancel</button>` : ""}</div>`;
+  return { shape, html, info, pct: bar === "pct" ? j.percent : null };
+}
+function renderJobs(J) {
+  const box = $("#jobs");
+  if (!J.length) {  // saved downloads leave the queue: O3in keeps no history
+    if (!box.querySelector(".empty")) box.innerHTML = `<div class="empty"><b>Nothing in the queue</b>Paste a link on the Download tab to start.</div>`;
+    return;
+  }
+  const old = new Map([...box.querySelectorAll(".job[data-id]")].map(el => [el.dataset.id, el]));
+  if (!old.size) box.innerHTML = "";  // the empty-queue message
+  const rows = J.map(j => {
+    const p = jobParts(j), id = String(j.id);
+    let el = old.get(id);
+    if (!el || el.dataset.shape !== p.shape) {
+      const fresh = document.createElement("div");
+      fresh.className = "job"; fresh.dataset.id = id; fresh.dataset.shape = p.shape; fresh.innerHTML = p.html;
+      const prevBar = el?.querySelector(".bar:not(.ind) i");
+      if (prevBar && p.pct != null) fresh.querySelector(".bar i").style.width = prevBar.style.width;  // carry on from where it was
+      if (el) el.replaceWith(fresh);
+      el = fresh;
+    }
+    const mt = el.querySelector(".mt"), text = p.info ? " · " + p.info : "";
+    if (mt.textContent !== text) mt.textContent = text;
+    const fill = el.querySelector(".bar:not(.ind) i");
+    if (fill) requestAnimationFrame(() => { fill.style.width = p.pct + "%"; });
+    old.delete(id);
+    return el;
+  });
+  old.forEach(el => el.remove());
+  // Only move rows when the order really changed: moving a row restarts its animations.
+  rows.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+}
+$("#jobs").addEventListener("click", async e => {
+  const t = e.target.closest("[data-go-signin],[data-cancel],[data-reveal]");
+  if (!t) return;
+  if (t.matches("[data-go-signin]")) { e.preventDefault(); showTab("signin"); }
+  else if (t.matches("[data-cancel]")) api("/api/cancel", { id: +t.dataset.cancel }).then(() => poll(true));
+  else { try { await api("/api/reveal", { id: +t.dataset.reveal }); } catch (err) { t.textContent = err.message; t.disabled = true; } }
+});
 let pollTimer;
 async function poll(once) {
   clearTimeout(pollTimer);
   try {
     const r = await api("/api/jobs"), J = r.jobs.slice().reverse();
     const active = J.filter(j => !["done","failed","cancelled"].includes(j.status)).length;
+    const working = J.filter(j => j.status === "downloading" || j.status === "analysing").length, waiting = active - working;
     $("#qcount").textContent = active || "";
     $("#pause").textContent = r.paused ? "Resume queue" : "Pause queue"; $("#pause").dataset.p = r.paused ? "1" : "";
-    $("#qsum").textContent = J.length ? `${active} in progress · ${J.filter(j=>j.status==="done").length} saved${r.paused ? " · Paused" : ""}` : "No downloads yet";
-    if (J.length) $("#jobs").innerHTML = J.map(j => {
-      const live = j.status === "downloading" || j.status === "analysing";
-      const cls = j.status === "failed" ? "err" : j.status === "done" ? "ok" : live ? "live" : "";
-      const meta = [`<span class="st ${cls}">${STATUS[j.status]||esc(j.status)}</span>`, PNAME[j.platform] || esc(j.platform || ""), MODE[j.mode] || esc(j.mode),
-        j.status === "downloading" && j.percent != null ? j.percent+"%" : "", j.status === "downloading" && j.speed ? size(j.speed)+"/s" : "",
-        j.status === "downloading" && j.eta ? left(j.eta) : "", j.attempts > 1 && j.status !== "done" ? `try ${j.attempts}` : ""].filter(Boolean).join(" · ");
-      const bar = j.status === "downloading" ? (j.percent != null ? `<div class="bar"><i style="width:${j.percent}%"></i></div>` : `<div class="bar ind"><i></i></div>`) : j.status === "analysing" ? `<div class="bar ind"><i></i></div>` : "";
-      const saved = j.status === "done" && j.files.length;
-      return `<div class="job"><div class="th">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</div>
-        <div style="min-width:0"><div class="t" title="${esc(j.title || j.url)}">${esc(j.title || j.url)}</div><div class="sub">${meta}</div>${bar}
-        ${j.error ? `<div class="err" style="font-size:13px;margin-top:4px">${esc(j.error)}${["login_required","private","age_restricted","not_public","signin_failed"].includes(j.reason) ? ` <a href="#" data-go-signin style="color:var(--accent);font-weight:600">Set up sign-in</a>` : ""}</div>` : ""}
-        ${(j.notes||[]).map(n => `<div class="sub" style="font-size:12px">${esc(n)}</div>`).join("")}
-        ${saved ? `<div class="files">${esc(j.files[0].split(/[\\/]/).pop())}${j.files.length>1?` and ${j.files.length-1} more file${j.files.length>2?"s":""}`:""}</div>` : ""}</div>
-        <div class="acts">${saved ? `<button class="btn" type="button" data-reveal="${j.id}">${REVEAL}</button>` : ""}${j.status==="queued" ? `<button class="btn-q" type="button" data-cancel="${j.id}">Cancel</button>` : ""}</div></div>`; }).join("");
-    $("#jobs").querySelectorAll("[data-go-signin]").forEach(a => a.onclick = e => { e.preventDefault(); showTab("signin"); });
-    $("#jobs").querySelectorAll("[data-cancel]").forEach(b => b.onclick = () => api("/api/cancel", { id: +b.dataset.cancel }).then(() => poll(true)));
-    $("#jobs").querySelectorAll("[data-reveal]").forEach(b => b.onclick = async () => {
-      try { await api("/api/reveal", { id: +b.dataset.reveal }); } catch (e) { b.textContent = e.message; b.disabled = true; } });
+    $("#qsum").textContent = J.length ? [working ? `${working} downloading` : "", waiting ? `${waiting} waiting` : "",
+      J.some(j=>j.status==="done") ? `${J.filter(j=>j.status==="done").length} saved` : "", J.some(j=>j.status==="failed") ? `${J.filter(j=>j.status==="failed").length} failed` : "", r.paused ? "Paused" : ""].filter(Boolean).join(" · ") : "Nothing in the queue";
+    renderJobs(J);
     pollTimer = setTimeout(poll, active ? 800 : 3000);
   } catch { pollTimer = setTimeout(poll, 3000); }
 }
