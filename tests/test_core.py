@@ -1230,7 +1230,9 @@ def test_android_signin_keeps_only_that_sites_cookies_and_signs_out_cleanly(tmp_
     assert ok["ok"] and json.loads(android.platforms())[0]["signed_in"]
     assert {c.name for c in signin.platform_cookies("instagram", signin.APP)} == {"csrftoken", "sessionid"}
     cookie_file = tmp_path / "work" / "signin-instagram.txt"
-    assert "example.com" not in cookie_file.read_text() and oct(cookie_file.stat().st_mode & 0o777) == "0o600"
+    assert "example.com" not in cookie_file.read_text()
+    if os.name == "posix":  # Android and every system with file permissions; Windows has none to set
+        assert oct(cookie_file.stat().st_mode & 0o777) == "0o600"
 
     # A page left before signing in is not a sign-in.
     assert not json.loads(android.set_signin("x", json.dumps({"x.com": "guest_id=1"})))["ok"]

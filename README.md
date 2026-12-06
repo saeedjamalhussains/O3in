@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.3</b> · Mac · Windows · Linux · Android<br>
+  <b>Version 1.3.1</b> · Mac · Windows · Linux · Android<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
 </p>
 
