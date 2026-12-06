@@ -24,7 +24,7 @@ def default_download_dir() -> Path:
 
 
 SORT_BY_SITE = "{platform}/{uploader}"
-SETTINGS_VERSION = 2
+SETTINGS_VERSION = 3
 
 
 @dataclass
@@ -41,7 +41,9 @@ class Config:
     # saved. "Complete post" still writes it, because that's what that option is for.
     write_metadata: bool = False
     write_subtitles: bool = True
-    write_thumbnail: bool = True
+    # The cover image (.webp/.jpg) as a separate file beside each video. Off: only the video is
+    # saved. "Complete post" still saves it, because that option is for everything.
+    write_thumbnail: bool = False
     rate_limit: str | None = None
     # platform -> browser whose existing sign-in O3in may use, e.g. {"instagram": "chrome"}.
     # Only cookies are read, locally; no password is ever asked for or stored.
@@ -70,15 +72,20 @@ class Config:
 
 def _migrate(raw: dict) -> dict:
     """Settings saved by older versions held our old defaults, which the app never let anyone
-    change: one O3in folder sorted by site and account, and a .o3in.json record beside every
-    download. Replace those defaults; keep anything the person set themselves."""
+    change. Replace those defaults; keep anything the person set themselves."""
     raw = dict(raw)
-    if int(raw.get("settings_version") or 1) < 2:
+    version = int(raw.get("settings_version") or 1)
+    if version < 2:
+        # One O3in folder sorted by site and account, and a .o3in.json record beside every download.
         if raw.get("download_dir") == str(Path.home() / "Downloads" / "O3in"):
             raw["download_dir"] = str(default_download_dir())
         if raw.get("folder_template") == SORT_BY_SITE:
             raw["folder_template"] = ""
         if raw.get("write_metadata") is True:
             raw["write_metadata"] = False
-        raw["settings_version"] = SETTINGS_VERSION
+    if version < 3:
+        # The cover image saved as its own file beside every video.
+        if raw.get("write_thumbnail") is True:
+            raw["write_thumbnail"] = False
+    raw["settings_version"] = SETTINGS_VERSION
     return raw

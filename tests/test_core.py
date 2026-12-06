@@ -1018,6 +1018,36 @@ def test_old_default_settings_move_to_the_new_ones(tmp_path, monkeypatch):
     assert config.Config.load().write_metadata is True
 
 
+def test_videos_are_saved_without_a_separate_cover_image(tmp_path, monkeypatch):
+    import json
+    from o3in import config
+    assert config.Config().write_thumbnail is False
+    monkeypatch.setenv("O3IN_HOME", str(tmp_path))
+    # older versions saved the cover image beside every video; that default is replaced
+    (tmp_path / "config.json").write_text(json.dumps({"write_thumbnail": True, "settings_version": 2}), "utf-8")
+    c = config.Config.load()
+    assert c.write_thumbnail is False and c.settings_version == config.SETTINGS_VERSION
+    # someone who turns it on again (o3in config --set write_thumbnail=true) keeps it
+    (tmp_path / "config.json").write_text(json.dumps({"write_thumbnail": True, "settings_version": 3}), "utf-8")
+    assert config.Config.load().write_thumbnail is True
+    # "Complete post" still saves everything, cover image included
+    eng = Engine(config.Config(download_dir=str(tmp_path)))
+    seen = {}
+    class Fake:
+        def download(self, req, progress=None):
+            seen["thumb"] = req.write_thumbnail
+            return []
+    post = PostInfo(url="u", platform="youtube", id="v", title="t", adapter="fake",
+                    items=[MediaItem(index=0, kind="video", formats=[V("v", 1080), A("a")])])
+    eng.adapters["fake"] = Fake()
+    for mode, want in ((Mode.ORIGINAL, False), (Mode.COMPLETE_POST, True)):
+        try:
+            eng.download(post, Preferences(mode=mode))
+        except Exception:
+            pass
+        assert seen.pop("thumb") is want
+
+
 def test_downloads_go_straight_into_the_chosen_folder(tmp_path):
     from o3in.config import SORT_BY_SITE, Config
     eng = Engine(Config(download_dir=str(tmp_path)))
