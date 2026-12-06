@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.1</b> · Mac · Windows · Linux<br>
+  <b>Version 1.2</b> · Mac · Windows · Linux<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
 </p>
 
@@ -33,11 +33,17 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Best quality by default.** O3in picks the best version the website has, and joins video and sound without re-encoding.
 - **Choose exactly what you want.** Best quality, a chosen resolution, a small file, video only, audio only, or the complete post with its caption.
 - **Pick items.** From a carousel, gallery or playlist, save only the items you choose.
-- **Many links at once.** Paste several links and they download together in the queue.
+- **Many links at once.** Paste several links and they download together in the queue. Nothing is kept once they're saved.
 - **Your folder.** Save to any folder you like, and optionally sort into folders by site and account.
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.2
+
+- Wide films are named by their real quality: a 3840×1608 film shows as **4K**, not "1608p".
+- The progress bar moves smoothly forward over the whole download, instead of starting again for the video, the sound and each item.
+- No download history: saved downloads leave the queue a few seconds after they finish.
 
 ## What's new in 1.1
 
