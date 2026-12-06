@@ -775,15 +775,15 @@ def test_update_swap_script_replaces_the_app_after_it_quits(tmp_path):
     import subprocess, sys, time
     from o3in import update
     app, new, staging = tmp_path / "O3in.app", tmp_path / "stage" / "O3in.app", tmp_path / "stage"
-    app.mkdir(); (app / "v").write_text("old")
-    new.mkdir(parents=True); (new / "v").write_text("new")
+    app.mkdir(); (app / "v").write_text("old", "utf-8")
+    new.mkdir(parents=True); (new / "v").write_text("new", "utf-8")
     old_app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
     script = tmp_path / "swap.sh"
-    script.write_text(update._SWAP_SH.format(pid=old_app.pid, start=f'touch "{tmp_path}/started"'))
+    script.write_text(update._SWAP_SH.format(pid=old_app.pid, start=f'touch "{tmp_path}/started"'), "utf-8")
     helper = subprocess.Popen(["/bin/sh", str(script), str(app), str(new), str(staging)])
     old_app.wait()  # O3in quits (and is reaped, as the system does for the real app)
     assert helper.wait(timeout=30) == 0
-    assert (app / "v").read_text() == "new" and (tmp_path / "started").exists()
+    assert (app / "v").read_text("utf-8") == "new" and (tmp_path / "started").exists()
     assert not staging.exists() and not (tmp_path / "O3in.app.old").exists()
 
 
@@ -848,7 +848,7 @@ def test_deno_checksum_formats():
     unix = "e890975bc254980 7bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609".replace(" ", "") + "  deno-x86_64-unknown-linux-gnu.zip\n"
     assert mod.sha256_from(unix) == "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609"
     # Windows: a PowerShell Get-FileHash table, uppercase, CRLF.
-    win = (Path(__file__).parent / "data" / "deno-windows.sha256sum").read_text()
+    win = (Path(__file__).parent / "data" / "deno-windows.sha256sum").read_text("utf-8")
     assert mod.sha256_from(win) == "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf"
     with pytest.raises(SystemExit):
         mod.sha256_from("Algorithm : SHA256\n")
@@ -993,16 +993,16 @@ def test_old_default_settings_move_to_the_new_ones(tmp_path, monkeypatch):
     monkeypatch.setenv("O3IN_HOME", str(tmp_path))
     (tmp_path / "config.json").write_text(json.dumps({
         "download_dir": str(Path.home() / "Downloads" / "O3in"), "folder_template": "{platform}/{uploader}",
-        "write_metadata": True, "signin": {"instagram": "brave"}}))
+        "write_metadata": True, "signin": {"instagram": "brave"}}), "utf-8")
     c = config.Config.load()
     assert c.download_dir == str(Path.home() / "Downloads") and c.folder_template == ""
     assert c.write_metadata is False and c.signin == {"instagram": "brave"}
     # a folder the person chose is kept
-    (tmp_path / "config.json").write_text(json.dumps({"download_dir": "/media/films", "folder_template": "{platform}"}))
+    (tmp_path / "config.json").write_text(json.dumps({"download_dir": "/media/films", "folder_template": "{platform}"}), "utf-8")
     c = config.Config.load()
     assert c.download_dir == "/media/films" and c.folder_template == "{platform}"
     # new settings aren't migrated again
-    (tmp_path / "config.json").write_text(json.dumps({"write_metadata": True, "settings_version": 2}))
+    (tmp_path / "config.json").write_text(json.dumps({"write_metadata": True, "settings_version": 2}), "utf-8")
     assert config.Config.load().write_metadata is True
 
 
@@ -1026,7 +1026,7 @@ def test_use_folder_checks_and_saves(tmp_path, monkeypatch):
     for bad in ("", "relative/path"):
         with pytest.raises(ValueError):
             use_folder(c, bad)
-    (tmp_path / "file").write_text("x")
+    (tmp_path / "file").write_text("x", "utf-8")
     with pytest.raises(ValueError):
         use_folder(c, str(tmp_path / "file"))
     assert show_path(Path.home() / "Downloads") == str(Path("~") / "Downloads")
@@ -1059,7 +1059,7 @@ def test_reveal_opens_the_file_manager_for_existing_files_only(tmp_path, monkeyp
 def test_page_takes_the_look_of_this_system():
     from o3in import web
     assert web.native_look() in ("mac", "win", "linux")
-    html = (Path(web.__file__).parent / "index.html").read_text()
+    html = (Path(web.__file__).parent / "index.html").read_text("utf-8")
     assert 'data-os="__O3IN_OS__"' in html
     for look in ("mac", "win", "linux"):
         assert f"[data-os={look}]" in html

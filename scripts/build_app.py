@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -98,9 +99,19 @@ def package_macos() -> Path:
     run("ditto", str(app), str(stage / "O3in.app"))
     (stage / "Applications").symlink_to("/Applications")
     out = RELEASE / f"O3in-macOS-{'AppleSilicon' if arch() == 'arm64' else 'Intel'}.dmg"
-    out.unlink(missing_ok=True)
-    run("hdiutil", "create", "-volname", "O3in", "-srcfolder", str(stage), "-fs", "HFS+",
-        "-format", "ULMO", "-ov", str(out))
+    # hdiutil sometimes fails with "Resource busy" on build machines (Spotlight or XProtect
+    # still holds the new files), so wait and try again a few times.
+    for attempt in range(1, 6):
+        out.unlink(missing_ok=True)
+        try:
+            run("hdiutil", "create", "-volname", "O3in", "-srcfolder", str(stage), "-fs", "HFS+",
+                "-format", "ULMO", "-ov", str(out))
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 5:
+                raise
+            print(f"hdiutil failed (attempt {attempt} of 5); trying again in {attempt * 10} seconds")
+            time.sleep(attempt * 10)
     if identity:
         notarize_macos(out, identity)
     return out

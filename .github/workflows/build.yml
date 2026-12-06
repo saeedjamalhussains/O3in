@@ -26,6 +26,7 @@ jobs:
           - { os: ubuntu-22.04, name: Linux x64 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60  # a stuck step fails the build instead of hanging for hours
     steps:
       - uses: actions/checkout@v4
 
@@ -36,16 +37,23 @@ jobs:
       - name: Linux window libraries (WebKitGTK)
         if: runner.os == 'Linux'
         run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries >/dev/null
           sudo apt-get update
           sudo apt-get install -y libgirepository1.0-dev libcairo2-dev pkg-config gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0 gir1.2-freedesktop
           python -m pip install "pygobject<3.51" pycairo
 
       - name: Windows installer tool (Inno Setup)
         if: runner.os == 'Windows'
-        run: choco install innosetup --no-progress -y
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            choco install innosetup --no-progress -y && exit 0
+            echo "Inno Setup install failed (attempt $i of 5); trying again in $((i * 15)) seconds"; sleep $((i * 15))
+          done
+          exit 1
 
       - name: Install
-        run: python -m pip install -e ".[build,dev]"
+        run: python -m pip install --retries 5 --timeout 60 -e ".[build,dev]"
 
       - name: Test
         run: python -m pytest -q tests
@@ -147,10 +155,18 @@ jobs:
       - name: Linux distributions
         if: runner.os == 'Linux'
         run: |
-          check() { docker run --rm -v "$PWD/dist/o3in:/app:ro" "$1" sh -c "( $2 ) >/dev/null 2>&1 && /app/o3in doctor && xvfb-run -a /app/o3in --o3in-check-window" || { echo "::error::O3in failed on $1"; exit 1; }; }
-          check ubuntu:24.04 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
-          check debian:13 "apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
-          check fedora:42 "dnf install -y webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth which"
+          # Package mirrors sometimes fail, so each distribution gets three tries.
+          check() {
+            for i in 1 2 3; do
+              docker run --rm -v "$PWD/dist/o3in:/app:ro" "$1" sh -c "( $2 ) >/dev/null 2>&1 && /app/o3in doctor && xvfb-run -a /app/o3in --o3in-check-window" && return 0
+              echo "Check on $1 failed (attempt $i of 3)"; sleep $((i * 15))
+            done
+            echo "::error::O3in failed on $1"; exit 1
+          }
+          apt_retries="echo 'Acquire::Retries \"5\";' > /etc/apt/apt.conf.d/80-retries"
+          check ubuntu:24.04 "$apt_retries && apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
+          check debian:13 "$apt_retries && apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
+          check fedora:42 "dnf install -y --setopt=retries=5 webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth which"
 
       - uses: actions/upload-artifact@v4
         with:

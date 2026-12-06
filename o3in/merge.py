@@ -53,7 +53,7 @@ def probe(path: Path | str, timeout: int = 120) -> dict[str, list[StreamProps]]:
     try:
         out = subprocess.run(
             [exe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
-            capture_output=True, text=True, **runtime.no_window(), timeout=timeout,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", **runtime.no_window(), timeout=timeout,
         )
     except subprocess.TimeoutExpired as e:
         raise MergeError("ffprobe timed out") from e
@@ -93,7 +93,7 @@ def merge_lossless(video: Path, audio: Path, out: Path, container: str, verify: 
         raise MergeError("ffmpeg is not installed; streams were kept separate")
     tmp = out.with_name(out.stem + ".merging" + out.suffix)
     proc = subprocess.run(build_merge_command(video, audio, tmp, container),
-                          capture_output=True, text=True, **runtime.no_window(), timeout=3600)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", **runtime.no_window(), timeout=3600)
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
         raise MergeError(f"Lossless merge into {container} failed: {proc.stderr.strip()[:300]}")
@@ -124,7 +124,7 @@ def extract_audio_lossless(src: Path, out: Path, verify: bool = True) -> Path:
     fmt = _AUDIO_MUXERS.get(out.suffix.lstrip(".").lower())
     cmd = [exe, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
            "-map", "0:a:0", "-vn", "-c", "copy", "-map_metadata", "0"] + (["-f", fmt] if fmt else []) + [str(tmp)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, **runtime.no_window(), timeout=3600)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", **runtime.no_window(), timeout=3600)
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
         raise MergeError(f"Couldn't copy the audio track out: {proc.stderr.strip()[:300]}")

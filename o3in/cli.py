@@ -64,7 +64,7 @@ def cmd_doctor(_a, _c) -> int:
             print(f"  {name:<11} MISSING: {why}")
             continue
         try:  # prove it runs, not just that the file exists
-            out = subprocess.run([path, "-version"], capture_output=True, text=True, timeout=30, **runtime.no_window())
+            out = subprocess.run([path, "-version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **runtime.no_window())
             version = out.stdout.split("\n", 1)[0].split(" Copyright")[0] if out.returncode == 0 else None
         except OSError:
             version = None
@@ -72,7 +72,7 @@ def cmd_doctor(_a, _c) -> int:
         print(f"  {name:<11} {path}  ({version or 'BROKEN: it would not start'})")
     deno = runtime.deno_path()
     try:
-        out = subprocess.run([deno, "--version"], capture_output=True, text=True, timeout=30,
+        out = subprocess.run([deno, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
                              **runtime.no_window()) if deno else None
         dver = out.stdout.split("\n", 1)[0] if out and out.returncode == 0 else None
     except OSError:

@@ -92,7 +92,7 @@ def blocked_reason(kind: str | None, exe: Path | None = None, temp: str | None =
                 "Install O3in with install.sh, or move its folder out of the temporary folder. Then it can update itself.")
     if kind == "mac_app":
         app = exe.parents[2]
-        if "/AppTranslocation/" in str(app) or str(app).startswith("/Volumes/"):
+        if "AppTranslocation" in app.parts or app.parts[1:2] == ("Volumes",):
             return "Move O3in to your Applications folder and open it from there. Then it can update itself."
         target = app.parent
     elif kind == "windows_installer":
@@ -269,7 +269,7 @@ class Updater:
 # ---------------------------------------------------------------- per system
 def _check_new_version(exe: Path, version: str) -> None:
     """Run the downloaded O3in once before replacing anything."""
-    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120,
+    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
                          **runtime.no_window()).stdout
     if version not in out:
         raise RuntimeError("the new version didn't start correctly")

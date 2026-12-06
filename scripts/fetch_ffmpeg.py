@@ -17,6 +17,7 @@ import re
 import stat
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,10 +29,29 @@ BTBN = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 UA = "o3in-build"
 
 
+def _retry(what: str, attempt_fn):
+    """Run attempt_fn, trying again on network hiccups and server errors (not on 4xx)."""
+    for attempt in range(1, 6):
+        try:
+            return attempt_fn()
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429 or attempt == 5:
+                raise
+            err = e
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            if attempt == 5:
+                raise
+            err = e
+        print(f"  {what} failed ({err}); trying again in {attempt * 5} seconds (attempt {attempt} of 5)")
+        time.sleep(attempt * 5)
+
+
 def fetch(url: str, want_sha256: str | None = None) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=300) as r:
-        data = r.read()
+    def once() -> bytes:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return r.read()
+    data = _retry(f"download of {url}", once)
     if want_sha256 is not None:
         got = hashlib.sha256(data).hexdigest()
         if got != want_sha256.lower():
@@ -47,14 +67,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def redirect_target(url: str) -> str:
     """Where a "latest" shortcut points, without downloading anything."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    try:
-        with urllib.request.build_opener(_NoRedirect).open(req, timeout=60) as r:
-            return r.geturl()
-    except urllib.error.HTTPError as e:
-        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
-            return urllib.parse.urljoin(url, e.headers["Location"])
-        raise
+    def once() -> str:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        try:
+            with urllib.request.build_opener(_NoRedirect).open(req, timeout=60) as r:
+                return r.geturl()
+        except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+                return urllib.parse.urljoin(url, e.headers["Location"])
+            raise
+    return _retry(f"lookup of {url}", once)
 
 
 def published_sha256(sums_url: str, filename: str) -> str:

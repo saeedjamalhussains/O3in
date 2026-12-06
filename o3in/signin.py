@@ -92,7 +92,7 @@ def _windows_default() -> str | None:
 def _linux_default() -> str | None:
     import subprocess
     try:
-        out = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True,
+        out = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                              timeout=5).stdout.lower()
     except Exception:
         return None
