@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.2.1</b> · Mac · Windows · Linux · Android<br>
+  <b>Version 1.3</b> · Mac · Windows · Linux · Android<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
 </p>
 
@@ -39,6 +39,11 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.3
+
+- **O3in for Android.** Paste a link or share it to O3in, choose the quality, and get one MP4. Downloads keep going in the background.
+- **Sign-ins on Android.** Sign in on the site's own page inside O3in for stories, private accounts you follow and age-restricted videos.
 
 ## What's new in 1.2.1
 
