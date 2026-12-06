@@ -1239,3 +1239,19 @@ def test_android_signin_keeps_only_that_sites_cookies_and_signs_out_cleanly(tmp_
     assert json.loads(android.set_signin("instagram", None))["ok"]
     assert not cookie_file.exists() and signin.platform_cookies("instagram", signin.APP) == []
     assert "instagram" not in android._state["engine"].config.signin
+
+
+def test_android_sizes_and_pictures_have_fallbacks():
+    from types import SimpleNamespace
+    from o3in import android
+    post = SimpleNamespace(duration=10, items=[SimpleNamespace(index=0)])
+    known = {"items": [{"index": 0, "video": {"filesize": 500}, "audio": {"filesize": 100}}], "estimated_bytes": 600}
+    assert android._size(post, known) == 600
+    # The site gives the sound's size only: the video's comes from its bitrate (kbit/s × seconds).
+    partial = {"items": [{"index": 0, "video": {"filesize": None, "tbr": 80}, "audio": {"filesize": 100}}],
+               "estimated_bytes": 100, "estimate_partial": True}
+    assert android._size(post, partial) == 80 * 125 * 10 + 100
+    partial["items"][0]["video"]["tbr"] = None
+    assert android._size(post, partial) is None
+    assert android._thumbs(["https://i.ytimg.com/vi_webp/abc-_1/maxresdefault.webp"])[-1] == \
+        "https://i.ytimg.com/vi/abc-_1/hqdefault.jpg"

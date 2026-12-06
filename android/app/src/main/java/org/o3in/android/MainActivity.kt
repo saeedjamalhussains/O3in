@@ -185,7 +185,8 @@ class MainActivity : Activity() {
             }
         }
         showAction(if (info.optInt("videos") == 0 && info.optInt("images") > 0) "Download photos" else getString(R.string.download))
-        loadThumb(info.optString("thumbnail").takeIf { it.startsWith("http") })
+        val pics = info.optJSONArray("thumbnails")
+        loadThumb((0 until (pics?.length() ?: 0)).map { pics!!.getString(it) }.filter { it.startsWith("https://") })
     }
 
     private fun showAction(label: String) {
@@ -206,17 +207,19 @@ class MainActivity : Activity() {
         say("Added. You can leave the app; the download keeps going.")
     }
 
-    private fun loadThumb(url: String?) {
+    private fun loadThumb(urls: List<String>) {
         thumb.visibility = View.GONE
-        if (url == null) return
+        if (urls.isEmpty()) return
         val mine = seq
         io.execute {
-            val bmp = try {
-                (URL(url).openConnection() as HttpURLConnection).run {
-                    connectTimeout = 10_000; readTimeout = 10_000
-                    inputStream.use { BitmapFactory.decodeStream(it) }
-                }
-            } catch (_: Exception) { null }
+            val bmp = urls.firstNotNullOfOrNull { url ->
+                try {
+                    (URL(url).openConnection() as HttpURLConnection).run {
+                        connectTimeout = 10_000; readTimeout = 10_000
+                        inputStream.use { BitmapFactory.decodeStream(it) }
+                    }
+                } catch (_: Exception) { null }
+            }
             main.post { if (bmp != null && mine == seq) { thumb.setImageBitmap(bmp); thumb.visibility = View.VISIBLE } }
         }
     }

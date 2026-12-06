@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -89,13 +90,32 @@ def _qualities(post) -> list[dict]:
                       if f.has_video and f.resolution and joinable(f)}, reverse=True)
     out = []
     for h in [0, *heights]:  # 0 = the best there is
-        size = selection_summary(post, _prefs(h)).get("estimated_bytes")
+        size = _size(post, selection_summary(post, _prefs(h)))
         name = "Best" if h == 0 else RESOLUTION_LABELS.get(h, f"{h}p")
         out.append({"height": h, "label": name, "bytes": size})
     if len(out) == 2:  # only one resolution: "Best" says it all
         out = out[:1]
         out[0]["label"] = f"Best · {heights[0]}p"
     return out
+
+
+def _size(post, summary: dict) -> int | None:
+    """The download's size. Where the site doesn't say, estimate it from the bitrate and length."""
+    if not summary.get("estimate_partial"):
+        return summary.get("estimated_bytes")
+    durations = {i.index: getattr(i, "duration", None) or post.duration for i in post.items}
+    total = 0
+    for item in summary.get("items", []):
+        for f in (item.get("video"), item.get("audio")):
+            if not f:
+                continue
+            if f.get("filesize"):
+                total += f["filesize"]
+            elif f.get("tbr") and durations.get(item["index"]):
+                total += int(f["tbr"] * 125 * durations[item["index"]])
+            else:
+                return None  # can't tell: say nothing rather than a wrong size
+    return total or None
 
 
 def analyse(url: str) -> str:
@@ -115,10 +135,20 @@ def analyse(url: str) -> str:
     return json.dumps({
         "title": post.title or post.id, "uploader": post.uploader, "duration": post.duration,
         "platform": PLATFORM_NAMES.get(post.platform, post.platform),
-        "thumbnail": (post.thumbnails or [None])[0],
+        "thumbnails": _thumbs(post.thumbnails),
         "videos": kinds.count("video"), "images": kinds.count("image"), "items": len(kinds),
         "qualities": _qualities(post) if "video" in kinds else [],
     }, default=str)
+
+
+def _thumbs(urls: list[str]) -> list[str]:
+    """Pictures to try in order. YouTube's largest one is missing on older videos."""
+    out = list(urls or [])
+    for u in urls or []:
+        m = re.match(r"https://i\.ytimg\.com/vi(?:_webp)?/([\w-]+)/", u)
+        if m:
+            out.append(f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg")
+    return list(dict.fromkeys(out))
 
 
 def _prefs(height: int) -> Preferences:
@@ -149,9 +179,21 @@ def cancel(job_id: int) -> bool:
     return _state["queue"].cancel(int(job_id))
 
 
+# Each site's own sign-in form (the home page often only offers "Open app").
+_LOGIN = {
+    "instagram": "https://www.instagram.com/accounts/login/",
+    "facebook": "https://m.facebook.com/login/",
+    "x": "https://x.com/i/flow/login",
+    "threads": "https://www.threads.com/login",
+    "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/",
+    "pinterest": "https://www.pinterest.com/login/",
+    "reddit": "https://www.reddit.com/login/",
+}
+
+
 def platforms() -> str:
     """The sites you can sign in to, with their sign-in page and whether you're signed in."""
-    return json.dumps([{"id": pid, "name": name, "home": home, "domains": [d.lstrip(".") for d in domains],
+    return json.dumps([{"id": pid, "name": name, "home": _LOGIN.get(pid, home), "domains": [d.lstrip(".") for d in domains],
                         "signed_in": _signed_in(pid)}
                        for pid, (name, home, domains, _need) in signin.PLATFORMS.items()])
 
