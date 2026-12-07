@@ -258,6 +258,8 @@ def joinable(f: MediaFormat) -> bool:
     """Whether this video fits one of the allowed containers (always true without limits)."""
     if not _MUX_LIMITED:
         return True
+    if f.is_muxed and f.ext in _CONTAINER_SUPPORT and codec_family(f.vcodec) == "unknown":
+        return True  # already a finished file of an allowed kind: it is saved as it is
     vf, af = codec_family(f.vcodec), codec_family(f.acodec) if f.is_muxed else None
     return any((vs is None or vf in vs) and (af is None or as_ is None or af in as_)
                for vs, as_ in _CONTAINER_SUPPORT.values())
@@ -274,6 +276,8 @@ def compatible_containers(video: MediaFormat | None, audio: MediaFormat | None) 
     if video is None and audio is not None:
         native = _AUDIO_CONTAINER.get(af or "")
         return ([native] if native else []) + ["mka"]
+    if audio is None and vf == "unknown" and video.ext in _CONTAINER_SUPPORT:
+        return [video.ext]  # a finished file the site doesn't describe: it stays as it comes
     out = []
     for name, (vs, as_) in _CONTAINER_SUPPORT.items():
         if vs is not None and vf not in vs:
@@ -296,6 +300,8 @@ def choose_container(video, audio, requested: str | None) -> str:
     af = codec_family((audio or video).acodec) if (audio or video) else None
     if video is None:
         return options[0]
+    if audio is None and vf == "unknown" and video.ext in _CONTAINER_SUPPORT:
+        return video.ext  # a finished file the site doesn't describe: keep it as it comes
     if _MUX_LIMITED and "mkv" not in _CONTAINER_SUPPORT:
         return options[0] if options else "mkv"  # no container fits: the streams stay separate
     # Prefer the most widely playable container that keeps everything lossless.
@@ -424,7 +430,12 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
         candidates = [f for f in candidates if f.is_muxed]
 
     if _MUX_LIMITED:
-        candidates = [f for f in candidates if joinable(f)] or candidates
+        # Only videos that end up as an allowed file *with their sound*: a silent video is worse
+        # than a lower resolution.
+        sound = p.mode == Mode.VIDEO_ONLY or any(_audio_fits(a) for a in audios)
+        fits = [f for f in candidates if joinable(f)]
+        candidates = ([f for f in fits if f.is_muxed or sound]
+                      or [f for f in candidates if f.is_muxed] or fits or candidates)
 
     if p.mode == Mode.DATA_SAVER:
         # Smallest representation that is still >= 360p if any exist; no re-encoding.
@@ -432,7 +443,8 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
         video = min(floor, key=lambda f: (f.filesize or float("inf"), f.tbr or float("inf"), f.resolution or 0))
         notes.append("Data saver: the smallest version at 360p or better.")
     else:
-        video = max(candidates, key=MediaFormat.video_key)
+        # Sites list formats worst first, so among equals the later one is the better one.
+        video = max(reversed(candidates), key=MediaFormat.video_key)
 
     audio = None
     if p.mode != Mode.VIDEO_ONLY and not video.has_audio:
@@ -468,6 +480,11 @@ def from_ytdlp(fmt: dict) -> MediaFormat:
     vcodec, acodec = fmt.get("vcodec"), fmt.get("acodec")
     if vcodec is None and (fmt.get("height") or fmt.get("width")):
         vcodec = "unknown"
+    if vcodec is None and acodec is None and fmt.get("ext") in ("mp4", "webm", "mov") \
+            and fmt.get("protocol", "https") in ("http", "https"):
+        # A plain video file the site describes no further (Facebook's "sd" and "hd"): it holds
+        # picture and sound.
+        vcodec = acodec = "unknown"
     if acodec is None and vcodec not in (None, "none"):
         acodec = "unknown" if fmt.get("ext") in ("mp4", "webm", "mov", "flv") else "none"
     return MediaFormat(

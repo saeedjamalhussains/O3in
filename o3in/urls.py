@@ -16,7 +16,6 @@ PLATFORM_HOSTS: dict[str, tuple[str, ...]] = {
     "pinterest": ("pinterest.com", "pin.it") + tuple(
         f"pinterest.{tld}" for tld in ("co.uk", "ca", "de", "fr", "es", "it", "jp", "com.au", "com.mx", "ch", "at", "nz", "pt", "se", "dk", "ie", "ru", "cl", "co.kr", "ph")
     ),
-    "threads": ("threads.net", "threads.com"),
     "reddit": ("reddit.com", "redd.it", "redditmedia.com"),
 }
 

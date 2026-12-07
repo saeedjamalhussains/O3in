@@ -184,7 +184,6 @@ _LOGIN = {
     "instagram": "https://www.instagram.com/accounts/login/",
     "facebook": "https://m.facebook.com/login/",
     "x": "https://x.com/i/flow/login",
-    "threads": "https://www.threads.com/login",
     "youtube": "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/",
     "pinterest": "https://www.pinterest.com/login/",
     "reddit": "https://www.reddit.com/login/",

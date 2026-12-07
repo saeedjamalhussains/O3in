@@ -78,8 +78,8 @@ The APK holds only the 64-bit ARM (arm64) build, which nearly every phone uses.
 GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) tests and builds all the apps on every push. To publish a release, set the version in `o3in/__init__.py` and `pyproject.toml`, push, then push a tag:
 
 ```bash
-git tag -a v1.3.1 -m "O3in 1.3.1"
-git push origin v1.3.1
+git tag -a v1.3.2 -m "O3in 1.3.2"
+git push origin v1.3.2
 ```
 
 The tag's build publishes the apps as the latest release. Apps that people already have find it within an hour and offer **Update**.

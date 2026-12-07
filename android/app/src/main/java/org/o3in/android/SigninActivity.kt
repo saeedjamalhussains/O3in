@@ -76,10 +76,9 @@ class SigninActivity : Activity() {
     }
 
     private fun confirmSignOut(s: Signins.Site) {
-        val shared = if (s.id == "threads" || s.id == "instagram") " Threads and Instagram share one sign-in, so both are signed out." else ""
         AlertDialog.Builder(this)
             .setTitle("Sign out of ${s.name}?")
-            .setMessage("O3in deletes this sign-in from the phone.$shared")
+            .setMessage("O3in deletes this sign-in from the phone.")
             .setPositiveButton("Sign out") { _, _ -> io.execute { Signins.signOut(this, s); load() } }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

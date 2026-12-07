@@ -361,7 +361,7 @@ img{-webkit-user-drag:none}
   <section id="tab-get">
     <div class="drop" id="drop">
       <label class="sr" for="links">Links</label>
-      <textarea id="links" rows="1" placeholder="Paste a link from YouTube, Instagram, Facebook, X, Reddit, Pinterest or Threads" autocomplete="off" spellcheck="false"></textarea>
+      <textarea id="links" rows="1" placeholder="Paste a link from YouTube, Instagram, Facebook, X, Reddit or Pinterest" autocomplete="off" spellcheck="false"></textarea>
       <div class="drop-foot">
         <span class="hint" id="hint">Paste your links here.</span>
         <span><button class="btn-q" id="paste" type="button">Paste</button><button class="btn-q" id="clear" type="button" hidden>Clear</button></span>
@@ -881,7 +881,7 @@ async function startDownload(urls, p) {
 }
 
 /* ---------- queue ---------- */
-const PNAME = {youtube:"YouTube",instagram:"Instagram",facebook:"Facebook",x:"X",pinterest:"Pinterest",threads:"Threads",reddit:"Reddit"};
+const PNAME = {youtube:"YouTube",instagram:"Instagram",facebook:"Facebook",x:"X",pinterest:"Pinterest",reddit:"Reddit"};
 const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Downloading", done:"Saved", failed:"Failed", cancelled:"Cancelled" };
 const REVEAL = navigator.platform.startsWith("Mac") ? "Show in Finder" : navigator.platform.startsWith("Win") ? "Show in Explorer" : "Show in folder";
 const MODE = { original:"Best quality", custom:"Custom quality", balanced:"Balanced", data_saver:"Data saver", video_only:"Video only", audio_only:"Audio only", images_only:"Images only", complete_post:"Complete post" };

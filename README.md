@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <b>Version 1.3.1</b> · Mac · Windows · Linux · Android<br>
-  YouTube · Instagram · Facebook · X · Reddit · Pinterest · Threads
+  <b>Version 1.3.2</b> · Mac · Windows · Linux · Android<br>
+  YouTube · Instagram · Facebook · X · Reddit · Pinterest
 </p>
 
 ## Download
@@ -39,6 +39,12 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.3.2
+
+- **Videos keep their sound on Android.** Facebook now sends most videos in a form the phone can't join with the sound, so O3in takes Facebook's finished MP4, which has it. On every site, if joining ever fails, O3in saves the version that already has sound instead of a silent video.
+- Facebook videos that come only as a finished file are recognised on every system.
+- **Threads is no longer supported.** Threads no longer shows its videos to download tools, so O3in removed it, including its sign-in.
 
 ## What's new in 1.3
 

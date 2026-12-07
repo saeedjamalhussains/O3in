@@ -31,7 +31,6 @@ PLATFORMS = {
     "instagram": ("Instagram", "https://www.instagram.com/", (".instagram.com",), ("sessionid",)),
     "facebook": ("Facebook", "https://www.facebook.com/", (".facebook.com",), ("c_user",)),
     "x": ("X", "https://x.com/", (".x.com", ".twitter.com"), ("auth_token",)),
-    "threads": ("Threads", "https://www.threads.net/", (".threads.com", ".threads.net", ".instagram.com"), ("sessionid",)),
     "youtube": ("YouTube", "https://www.youtube.com/", (".youtube.com",), ("SAPISID", "__Secure-3PAPISID", "LOGIN_INFO")),
     "pinterest": ("Pinterest", "https://www.pinterest.com/", (".pinterest.com",), ("_pinterest_sess",)),
     "reddit": ("Reddit", "https://www.reddit.com/", (".reddit.com",), ("reddit_session",)),

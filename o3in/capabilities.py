@@ -8,7 +8,7 @@ from .quality import (DYNAMIC_RANGE_RANK, ContainerIncompatible, MediaFormat, Mo
                       QualityUnavailable, codec_family, compatible_containers, select)
 
 PLATFORM_NAMES = {"youtube": "YouTube", "instagram": "Instagram", "facebook": "Facebook",
-                  "x": "X", "pinterest": "Pinterest", "threads": "Threads", "reddit": "Reddit", "generic": "Web"}
+                  "x": "X", "pinterest": "Pinterest", "reddit": "Reddit", "generic": "Web"}
 
 
 def _uniq_sorted(values, key=None, reverse=True):

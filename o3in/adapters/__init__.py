@@ -13,7 +13,6 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "instagram": ("yt-dlp", "gallery-dl"),
     "facebook": ("yt-dlp",),
     "x": ("yt-dlp", "gallery-dl"),
-    "threads": ("yt-dlp", "gallery-dl"),
     "pinterest": ("gallery-dl", "yt-dlp"),
     "reddit": ("yt-dlp", "gallery-dl"),  # videos via yt-dlp; image posts and galleries via gallery-dl
     "generic": ("yt-dlp", "gallery-dl"),

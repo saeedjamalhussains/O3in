@@ -223,7 +223,7 @@ def cmd_config(a, c) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="o3in", description="Download and archive media from YouTube, Instagram, Facebook, X, Reddit, Pinterest and Threads.")
+    ap = argparse.ArgumentParser(prog="o3in", description="Download and archive media from YouTube, Instagram, Facebook, X, Reddit and Pinterest.")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_get)
 
     p = sub.add_parser("signin", help="use your browser's sign-in for a platform (stories, private accounts you follow)")
-    p.add_argument("platform", nargs="?", help="instagram, facebook, x, threads, youtube, reddit or pinterest")
+    p.add_argument("platform", nargs="?", help="instagram, facebook, x, youtube, reddit or pinterest")
     p.add_argument("browser", nargs="?", help="leave out to use your default browser; or chrome, safari, firefox, edge, brave, ..., or 'off'")
     p.set_defaults(fn=cmd_signin)
 

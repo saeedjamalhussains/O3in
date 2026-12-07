@@ -70,6 +70,6 @@ object Signins {
             }
         }
         cm.flush()
-        sync(Engine.get(context)) // sites that share these cookies (Threads and Instagram) follow along
+        sync(Engine.get(context))
     }
 }

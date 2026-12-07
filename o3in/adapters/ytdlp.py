@@ -1,4 +1,4 @@
-"""yt-dlp backed adapter: YouTube, Instagram, Facebook, X, Threads (video posts)."""
+"""yt-dlp backed adapter: YouTube, Instagram, Facebook, X, Reddit (video posts)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,14 @@ import copy
 from pathlib import Path
 
 from .. import runtime, merge, signin
-from ..quality import from_ytdlp
+from ..quality import MediaFormat, from_ytdlp, joinable
 from .base import Adapter, AdapterError, BrowserFor, DownloadRequest, MediaItem, PostInfo, ProgressFn
+
+
+def _whole_file(item: MediaItem) -> MediaFormat | None:
+    """The best version of this item that already holds picture and sound in one file."""
+    whole = [f for f in item.formats if f.is_muxed and joinable(f)]
+    return max(reversed(whole), key=MediaFormat.video_key) if whole else None
 
 
 def _yt_dlp():
@@ -247,6 +253,23 @@ class YtDlpAdapter(Adapter):
                     a.unlink(missing_ok=True)
                     saved.append(out)
                 except merge.MergeError as e:
+                    # A video saved apart from its sound looks silent (on a phone it is). Take the
+                    # version that already has its sound instead, if the site offers one.
+                    whole = _whole_file(item)
+                    if whole is not None:
+                        try:
+                            p = self._fetch(req.post.url, req.post.platform, whole.id, tmpl, item_no, progress,
+                                            info=info, anonymous=anon)
+                        except Exception:
+                            p = None
+                        if p is not None:
+                            final = req.dest_dir / f"{stem}{p.suffix}"
+                            p.replace(final)
+                            saved.append(final)
+                            v.unlink(missing_ok=True)
+                            a.unlink(missing_ok=True)
+                            sel.notes.append(f"{e}. Saved the version that already has its sound instead.")
+                            continue
                     sel.notes.append(str(e))
                     for p, tag in ((v, "video"), (a, "audio")):
                         final = req.dest_dir / f"{stem}.{tag}{p.suffix}"

@@ -28,7 +28,6 @@ from o3in.sanitize import render_template, safe_component, safe_join
     ("https://i.redd.it/abc.jpg", "reddit"),
     ("https://redd.it/abc123", "reddit"),
     ("https://www.pinterest.co.uk/pin/1/", "pinterest"),
-    ("https://www.threads.net/@a/post/b", "threads"),
 ])
 def test_detect(u, platform):
     assert urls.validate(u).platform == platform
@@ -38,6 +37,7 @@ def test_detect(u, platform):
     "", "ftp://youtube.com/x", "javascript:alert(1)", "https://user:pw@youtube.com/x",
     "http://127.0.0.1/x", "http://192.168.1.1/a", "http://localhost:8000", "https://evil-youtube.com/x",
     "https://youtube.com.evil.io/x", "https://example.com/" + "a" * 3000,
+    "https://www.threads.net/@a/post/b",  # Threads was removed
 ])
 def test_reject(bad):
     with pytest.raises(urls.InvalidURL):
@@ -1257,3 +1257,89 @@ def test_android_sizes_and_pictures_have_fallbacks():
     assert android._size(post, partial) is None
     assert android._thumbs(["https://i.ytimg.com/vi_webp/abc-_1/maxresdefault.webp"])[-1] == \
         "https://i.ytimg.com/vi/abc-_1/hqdefault.jpg"
+
+
+def _facebook(with_sound_file=True):
+    """Facebook as yt-dlp reports it now: undescribed 'sd'/'hd' files and separate VP9 video."""
+    from o3in.quality import from_ytdlp
+    raw = [{"format_id": "sd", "ext": "mp4", "protocol": "https"},
+           {"format_id": "hd", "ext": "mp4", "protocol": "https"},
+           {"format_id": "720v", "ext": "mp4", "vcodec": "vp09.00.30.08", "acodec": "none", "height": 720, "tbr": 1300},
+           {"format_id": "1080v", "ext": "mp4", "vcodec": "vp09.00.40.08", "acodec": "none", "height": 1080, "tbr": 1900}]
+    if with_sound_file:
+        raw.append({"format_id": "aud", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.5", "abr": 48})
+    return [from_ytdlp(f) for f in raw]
+
+
+def test_facebook_plain_files_count_as_video_with_sound():
+    fmts = _facebook()
+    hd = next(f for f in fmts if f.id == "hd")
+    assert hd.has_video and hd.has_audio
+    # Desktop: the best picture, joined with the sound.
+    s = select(fmts, Preferences())
+    assert (s.video.id, s.audio.id) == ("1080v", "aud")
+    # A reel with no separate sound: the finished file, never a silent video; the better of the two.
+    s = select(_facebook(with_sound_file=False), Preferences())
+    assert s.video.id == "hd" and s.audio is None and s.container == "mp4"
+
+
+def test_android_never_saves_facebook_video_without_its_sound(monkeypatch):
+    from o3in import quality
+    monkeypatch.setattr(quality, "_CONTAINER_SUPPORT", dict(quality._CONTAINER_SUPPORT))
+    monkeypatch.setattr(quality, "_MUX_LIMITED", False)
+    quality.limit_containers(quality.ANDROID_CONTAINERS)
+    # The phone can't put VP9 in its MP4, so it takes Facebook's finished MP4, which has the sound.
+    for with_sound in (True, False):
+        s = select(_facebook(with_sound), Preferences())
+        assert s.video.id == "hd" and s.audio is None and s.container == "mp4"
+
+
+def test_when_joining_fails_the_version_with_sound_is_saved_instead(tmp_path, monkeypatch):
+    from o3in import merge
+    from o3in.adapters.base import DownloadRequest, MediaItem, PostInfo
+    from o3in.adapters.ytdlp import YtDlpAdapter
+    fmts = _facebook()
+    post = PostInfo(url="https://www.facebook.com/x/videos/1/", platform="facebook", id="1", adapter="yt-dlp",
+                    items=[MediaItem(index=0, kind="video", formats=fmts)])
+    sel = select(fmts, Preferences())
+    assert sel.needs_merge
+    ad = YtDlpAdapter(lambda p: None)
+
+    def fetch(url, platform, fmt_id, tmpl, item_no, progress, info=None, anonymous=False):
+        p = Path(tmpl.replace("%(format_id)s", fmt_id).replace("%(ext)s", "mp4"))
+        p.write_bytes(fmt_id.encode())
+        return p
+    monkeypatch.setattr(ad, "_fetch", fetch)
+    monkeypatch.setattr(merge, "MUXER", type("Phone", (), {"merge": lambda *a: "Android can't join VP9 into MP4"})())
+    out = ad._download(DownloadRequest(post=post, selections={0: sel}, dest_dir=tmp_path, basename="x"), None, True)
+    # One file, Facebook's finished "hd" with its sound; no silent video and no stray sound file.
+    assert [p.name for p in out] == ["x.mp4"] and out[0].read_bytes() == b"hd"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x.mp4"]
+    assert any("already has its sound" in n for n in sel.notes)
+
+    # A site with no such version keeps the two files, as before.
+    post.items[0].formats = [f for f in fmts if not f.is_muxed]
+    for p in tmp_path.iterdir():
+        p.unlink()
+    out = ad._download(DownloadRequest(post=post, selections={0: select(post.items[0].formats, Preferences())},
+                                       dest_dir=tmp_path, basename="x"), None, True)
+    assert sorted(p.name for p in out) == ["x.audio.mp4", "x.video.mp4"]
+
+
+def test_android_joins_h264_with_aac_like_reddit_and_x(monkeypatch):
+    """Reddit (sign-in only, so not testable live) and X send H.264 video and AAC sound apart."""
+    from o3in import quality
+    from o3in.quality import from_ytdlp
+    monkeypatch.setattr(quality, "_MUX_LIMITED", False)
+    quality.limit_containers(quality.ANDROID_CONTAINERS)
+    raw = [{"format_id": "hls-720", "ext": "mp4", "vcodec": "avc1.4d401f", "acodec": "none", "height": 720, "protocol": "m3u8_native"},
+           {"format_id": "dash-1080", "ext": "mp4", "vcodec": "avc1.4d4028", "acodec": "none", "height": 1080},
+           {"format_id": "dash-audio", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128},
+           {"format_id": "fallback", "ext": "mp4", "vcodec": "h264", "acodec": "none", "height": 1080}]
+    s = select([from_ytdlp(f) for f in raw], Preferences())
+    assert s.video.height == 1080 and s.audio.id == "dash-audio" and s.container == "mp4"
+
+
+def test_old_threads_sign_in_setting_is_dropped():
+    from o3in.config import _migrate
+    assert _migrate({"settings_version": 3, "signin": {"threads": "chrome", "x": "chrome"}})["signin"] == {"x": "chrome"}

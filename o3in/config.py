@@ -87,5 +87,7 @@ def _migrate(raw: dict) -> dict:
         # The cover image saved as its own file beside every video.
         if raw.get("write_thumbnail") is True:
             raw["write_thumbnail"] = False
+    if isinstance(raw.get("signin"), dict):
+        raw["signin"] = {k: v for k, v in raw["signin"].items() if k != "threads"}  # Threads was removed
     raw["settings_version"] = SETTINGS_VERSION
     return raw
