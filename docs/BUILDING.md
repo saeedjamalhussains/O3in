@@ -177,7 +177,7 @@ o3in/
   quality.py     formats, modes, best-quality choice, containers
   adapters/      yt-dlp and gallery-dl, chosen per website
   merge.py       joins video and sound with ffmpeg (no re-encoding), checks files with ffprobe
-  reframe.py     auto framing: finds faces and movement, glides and zooms, crops to 9:16, 4:5, 1:1
+  reframe.py     auto framing: finds and follows faces (YuNet), people (NanoDet) and movement, glides and zooms, crops to 9:16, 4:5, 1:1
                  or 16:9 (or fits the whole picture over blurred sides); evens out the sound
   captions.py    auto captions: whisper.cpp speech to text, short phrases lit word by word
   signin.py      per-site sign-in from your browser, read on your computer only

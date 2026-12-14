@@ -80,9 +80,10 @@ def cmd_doctor(_a, _c) -> int:
     print(f"  {'deno':<11} " + (f"{deno}  ({dver or 'BROKEN: it would not start'})" if deno
                                 else "MISSING: some YouTube formats may be unavailable"))
     ok &= deno is None or dver is not None
-    from .reframe import missing as frame_missing, _faces_available
+    from .reframe import missing as frame_missing, face_finder_name
     why = frame_missing()
-    print(f"  {'framing':<11} " + ("ok" + ("" if _faces_available() else " (no OpenCV: no face finding)") if not why else f"MISSING: {why}"))
+    finder = face_finder_name()
+    print(f"  {'framing':<11} " + (f"ok ({finder})" if finder else "ok (no OpenCV: no face finding)") if not why else f"MISSING: {why}")
     from . import captions
     cwhy = captions.missing()
     print(f"  {'captions':<11} " + (f"MISSING: {cwhy}" if cwhy else ("ok (drawn by ffmpeg's libass)" if captions.libass() else "ok (drawn with Pillow; this ffmpeg has no libass)"

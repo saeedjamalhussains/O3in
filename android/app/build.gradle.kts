@@ -76,7 +76,7 @@ dependencies {
 val pythonSrc = layout.buildDirectory.dir("python-src")
 val syncO3in by tasks.registering(Sync::class) {
     from(repo.resolve("o3in")) {
-        exclude("web/**", "app.py", "update.py", "cli.py", "reframe.py", "captions.py", "**/__pycache__/**", "**/*.pyc")
+        exclude("web/**", "models/**", "app.py", "update.py", "cli.py", "reframe.py", "captions.py", "**/__pycache__/**", "**/*.pyc")
         into("o3in")
     }
     into(pythonSrc)

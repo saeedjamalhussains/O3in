@@ -21,8 +21,12 @@ a = Analysis(
     # whisper.cpp's libraries (captions), where pywhispercpp is installed.
     binaries=tools + collect_dynamic_libs("pywhispercpp"),
     # yt-dlp's YouTube JavaScript solver (run with the bundled Deno).
-    # OpenCV's face finders (auto framing) are data files beside its module.
-    datas=[(str(ROOT / "o3in" / "web" / "index.html"), "o3in/web")] + collect_data_files("yt_dlp_ejs")
+    # The face and person finders for auto framing (YuNet, NanoDet) and, as a fallback, OpenCV's own Haar face finders.
+    datas=[(str(ROOT / "o3in" / "web" / "index.html"), "o3in/web"),
+           (str(ROOT / "o3in" / "models" / "face_detection_yunet_2023mar.onnx"), "o3in/models"),
+           (str(ROOT / "o3in" / "models" / "LICENSE-yunet.txt"), "o3in/models"),
+           (str(ROOT / "o3in" / "models" / "object_detection_nanodet_2022nov.onnx"), "o3in/models"),
+           (str(ROOT / "o3in" / "models" / "LICENSE-nanodet.txt"), "o3in/models")] + collect_data_files("yt_dlp_ejs")
           + collect_data_files("cv2", includes=["data/haarcascade_frontalface_default.xml", "data/haarcascade_profileface.xml"]),
     # Both extractors load their site modules by name at run time.
     hiddenimports=collect_submodules("yt_dlp") + collect_submodules("gallery_dl") + collect_submodules("yt_dlp_ejs") + ["o3in.cli"]

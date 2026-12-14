@@ -39,3 +39,4 @@ include = ["o3in*"]
 
 [tool.setuptools.package-data]
 "o3in.web" = ["*.html"]
+"o3in" = ["models/*.onnx", "models/*.txt"]

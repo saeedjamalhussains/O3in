@@ -1396,15 +1396,137 @@ def test_framing_zooms_in_on_a_small_face_only_as_far_as_stays_sharp():
     hd = _video(1920, 1080)
     assert camera(looks, hd, "9:16")[-1].h == 864  # 1080 / 1.25: the output (606x1080) is never blown up more
     near = [Look(i / 5, faces=[(0.4, 0.2, 0.15, 0.3)], cut=i == 0) for i in range(20)]
-    assert camera(near, hd, "9:16")[-1].h == 1080  # a close face: no zoom
+    close = camera(near, hd, "9:16")
+    assert close[0].h == 1080 and close[-1].h == round(1080 / 1.06 / 2) * 2  # a close face: no zoom, only
+    assert all(b.h <= a.h for a, b in zip(close, close[1:]))                 # a slow push in, never back
 
 
 def test_framing_keeps_a_face_seen_only_once_out():
-    from o3in.reframe import Look, _keep_steady_faces
+    from o3in.reframe import Look, _track
     looks = [Look(i / 5, faces=[(0.5, 0.3, 0.1, 0.1)] if i in (3, 4, 5) else [], cut=i == 0) for i in range(10)]
     looks[8].faces = [(0.05, 0.8, 0.05, 0.05)]  # a pattern mistaken for a face, once
-    _keep_steady_faces(looks)
+    _track(looks)
     assert [bool(lk.faces) for lk in looks] == [False, False, False, True, True, True, False, False, False, False]
+
+
+def test_framing_follows_each_face_and_fills_in_moments_it_was_missed():
+    from o3in.reframe import Look, _track
+    # Two people; the one on the left is missed in looks 2 and 3 (turned away), then found again.
+    looks = [Look(i / 5, faces=[(0.6, 0.3, 0.1, 0.15)] + ([] if i in (2, 3) else [(0.2 + i * 0.01, 0.3, 0.1, 0.15)]),
+                  cut=i == 0) for i in range(8)]
+    looks += [Look(1.6 + i / 5, faces=[(0.21, 0.3, 0.1, 0.15)], cut=i == 0) for i in range(2)]  # a new shot: a new id
+    _track(looks)
+    right, left = looks[0].ids
+    assert all(lk.ids[0] == right for lk in looks[:8]) and all(left in lk.ids for lk in looks[:8])
+    filled = looks[2].faces[looks[2].ids.index(left)]
+    assert abs(filled[0] - 0.22) < 0.005            # where it was, between where it was seen either side
+    assert looks[8].ids[0] not in (right, left) and len(looks[8].ids) == 1
+    assert all(len(lk.turns) == len(lk.faces) for lk in looks)
+
+
+def test_framing_stays_on_the_main_face_and_leaves_room_where_it_looks():
+    from o3in.reframe import Look, _main_face, _faces_target, _track
+    # The main person is on screen throughout; someone else, far bigger, passes the camera briefly.
+    looks = [Look(i / 5, faces=[(0.45, 0.3, 0.08, 0.12)], cut=i == 0) for i in range(15)]
+    for i in (6, 7, 8):
+        looks[i].faces.append((0.05, 0.1, 0.25, 0.4))
+    _track(looks)
+    main = _main_face(looks)
+    assert main == looks[0].ids[0]
+    x, _, _ = _faces_target(looks[7], 0.3, 1.0, 1.5, main)
+    assert abs(x - 0.49) < 0.01                      # still on the main person, not the passer-by
+    ahead = Look(0, faces=[(0.45, 0.3, 0.08, 0.12)], ids=[1], turns=[1.0])  # looking to the right
+    behind = Look(0, faces=[(0.45, 0.3, 0.08, 0.12)], ids=[1], turns=[-1.0])
+    assert _faces_target(ahead, 0.3, 1.0, 1.0, 1)[0] > 0.49 > _faces_target(behind, 0.3, 1.0, 1.0, 1)[0]
+
+
+def test_framing_face_finder_is_the_bundled_neural_one():
+    pytest.importorskip("cv2")
+    from o3in import reframe
+    import numpy as np
+    assert reframe.FACE_MODEL.exists() and reframe.FACE_MODEL.stat().st_size > 200_000
+    find = reframe._face_finder()
+    assert find is not None and find.__name__ == "find"       # YuNet, not the old Haar finder
+    assert find(np.zeros((360, 640, 3), dtype=np.uint8)) == []  # nothing in a black picture
+
+
+def test_framing_follows_the_person_where_no_face_can_be_seen():
+    from o3in.reframe import Look, _track, _main_face, _person_target, camera
+    # A person walking to the right, face turned away (no faces found), in a wide picture.
+    looks = [Look(i / 5, people=[(0.1 + i * 0.02, 0.2, 0.12, 0.7)], cut=i == 0) for i in range(30)]
+    looks[10].people = []                                    # missed once: filled in
+    looks[20].people.append((0.85, 0.5, 0.05, 0.1))          # someone small, once: dropped
+    _track(looks)
+    assert all(len(lk.people) == 1 for lk in looks) and len({lk.people_ids[0] for lk in looks}) == 1
+    main = _main_face(looks, people=True)
+    x, y, zoom = _person_target(looks[0], 0.3, 1.0, 1.5, main)
+    assert abs(x - 0.16) < 1e-6 and abs(zoom - 0.85 / 0.7) < 1e-6 and y < 0.55  # on the person, filling 85%
+    path = camera(looks, _video(1920, 1080), "9:16")
+    assert path[-1].x > path[0].x + 400                      # the window walked with them
+
+
+def test_framing_person_finder_is_bundled():
+    pytest.importorskip("cv2")
+    from o3in import reframe
+    import numpy as np
+    assert reframe.PERSON_MODEL.exists() and reframe.PERSON_MODEL.stat().st_size > 3_000_000
+    find = reframe._person_finder()
+    assert find is not None and find(np.zeros((360, 640, 3), dtype=np.uint8)) == []
+    assert reframe.face_finder_name() == "YuNet faces, NanoDet people"
+
+
+def test_framing_never_cuts_a_face_in_half():
+    from o3in.reframe import _uncut
+
+    def cut(x, size, spans):
+        return [sp for sp in spans if sp[0] < x - size / 2 < sp[1] or sp[0] < x + size / 2 < sp[1]]
+    # A 0.2-wide window aimed at 0.5 would cut the face at 0.3–0.42 in half; both can't fit, so it
+    # moves the least to leave that one wholly out, keeping the followed face (0.45–0.55) in.
+    spans = [(0.3, 0.42), (0.45, 0.55)]
+    x = _uncut(0.47, 0.2, spans, (0.45, 0.55))
+    assert not cut(x, 0.2, spans) and x - 0.1 <= 0.45 and x + 0.1 >= 0.55 and x - 0.1 >= 0.42
+    # Room for both: they come in together instead.
+    x = _uncut(0.5, 0.3, spans, (0.45, 0.55))
+    assert not cut(x, 0.3, spans) and x - 0.15 <= 0.3
+
+
+def test_framing_follows_whoever_is_active_without_flicking():
+    from o3in.reframe import Look, _track, _leads
+    # Two people far apart: the left one talks for 4 seconds, then the right one for 4 seconds.
+    looks = []
+    for i in range(40):
+        talk_left = i < 20
+        looks.append(Look(i / 5, faces=[(0.1, 0.3, 0.08, 0.12), (0.8, 0.3, 0.08, 0.12)], cut=i == 0,
+                          acts=[8.0 if talk_left else 0.5, 0.5 if talk_left else 8.0]))
+    looks[25].acts = [8.0, 0.5]  # one word from the left one: not enough to go back
+    _track(looks)
+    leads = _leads(looks)
+    left, right = looks[0].ids
+    assert leads[:20] == [left] * 20 and leads[-10:] == [right] * 10
+    switches = sum(1 for a, b in zip(leads, leads[1:]) if a != b)
+    assert switches == 1
+
+
+def test_framing_leaves_room_ahead_of_a_moving_subject():
+    from o3in.reframe import _room
+    assert _room(0.0, 0.3, 0.3) > 0 > _room(0.0, -0.3, 0.3)  # going right: window ahead, on the right
+    assert _room(0.0, 0.0, 0.3) == 0.0
+    assert abs(_room(0.0, 5.0, 0.3)) == pytest.approx(0.15 * 0.3)  # never more than MOVE_ROOM
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_framing_tells_the_camera_panning_from_the_subject_moving(tmp_path):
+    import subprocess
+    from o3in import reframe
+    pytest.importorskip("cv2")
+    src = tmp_path / "pan.mp4"
+    # A detailed picture sliding left (the camera panning right), nothing moving by itself.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x360:d=3:r=25",
+                    "-vf", "crop=640:360:x='t*100':y=0,format=yuv420p", "-c:v", "libx264", str(src)], check=True)
+    v = reframe.probe(src)
+    looks = reframe.look(v)
+    pans = sorted(lk.pan[0] for lk in looks[1:])
+    assert -0.04 < pans[len(pans) // 2] < -0.02  # the picture slides left: 100 px a second, 20 a look
 
 
 def test_framing_moves_are_written_for_ffmpeg():
