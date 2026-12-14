@@ -209,6 +209,7 @@ class Selection:
     audio: MediaFormat | None
     container: str | None
     notes: list[str] = field(default_factory=list)
+    video_only: bool = False  # sound left out on purpose
 
     @property
     def format_spec(self) -> str:
@@ -350,6 +351,7 @@ def _estimated_size(v: MediaFormat | None, a: MediaFormat | None) -> int | None:
     return sum(sizes)  # type: ignore[arg-type]
 
 
+SILENT = "This video has no sound: the site only offers it without any."
 _NATIVE_AUDIO = {"vp9": "opus", "av1": "opus", "vp8": "opus", "h264": "aac", "hevc": "aac"}
 
 
@@ -450,7 +452,7 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
     if p.mode != Mode.VIDEO_ONLY and not video.has_audio:
         audio = pair_audio(video, audio_pool, best_audio) if not p.acodec else best_audio
         if audio is None:
-            notes.append("This video has no separate sound track.")
+            notes.append(SILENT)
     if p.mode == Mode.VIDEO_ONLY and video.has_audio:
         notes.append("At this quality the sound is only in a combined file, so O3in keeps it as it is.")
 
@@ -466,7 +468,7 @@ def select(formats: list[MediaFormat], prefs: Preferences | None = None) -> Sele
     container = choose_container(video, audio, p.container)
     if (video.dynamic_range or "SDR").upper() != "SDR":
         notes.append(f"{video.dynamic_range} is kept, because nothing is re-encoded.")
-    return Selection(video, audio, container, notes)
+    return Selection(video, audio, container, notes, video_only=p.mode == Mode.VIDEO_ONLY)
 
 
 def _positive(v):

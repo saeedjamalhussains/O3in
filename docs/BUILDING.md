@@ -23,6 +23,9 @@ o3in analyse <link>                  # show every format the website offers
 o3in get <link> [<link> ...]         # download one or more links
 o3in get <link> --items 1,3,5-7      # only these items of a carousel, gallery or playlist
 o3in get <link> -m audio_only -o ~/Music  # choose the mode and the folder
+o3in get <link> --frame 9:16,1:1     # also make auto-framed copies (9:16, 4:5, 1:1, 16:9)
+o3in frame video.mp4 --to 9:16,4:5   # auto-frame a video file on this computer
+o3in frame video.mp4 --fit blur --sound clean --captions   # whole picture, cleaner sound, captions
 o3in signin instagram                # use your browser's Instagram sign-in
 o3in config                          # show or change settings
 o3in doctor                          # check that ffmpeg, Deno and the rest work
@@ -54,8 +57,8 @@ The file names have no version number, so the README's download links always poi
 
 ## The Android app
 
-The Android app (`android/`) is a small Kotlin app built from Android's own widgets, with no
-support libraries. It runs O3in's Python engine inside the app with [Chaquopy](https://chaquo.com/chaquopy/),
+The Android app (`android/`) is a small Kotlin app whose screens are built with Jetpack Compose and
+Material 3 (`android/app/src/main/java/org/o3in/android/ui/`). It runs O3in's Python engine inside the app with [Chaquopy](https://chaquo.com/chaquopy/),
 and joins video and sound with Android's own MediaMuxer instead of ffmpeg, so every video is one MP4.
 `o3in/android.py` is the bridge between the two.
 
@@ -70,6 +73,8 @@ You need JDK 17, the Android SDK (API 35) and Python 3.12. Gradle comes with the
 cd android && ./gradlew assembleRelease   # the result is app/build/outputs/apk/release/app-release.apk
 ```
 
+Run the app's own tests (navigation and wording) with `./gradlew testDebugUnitTest`.
+
 Set `CHAQUOPY_BUILD_PYTHON` to your Python 3.12 if it isn't the first `python3.12` on your PATH.
 The APK holds only the 64-bit ARM (arm64) build, which nearly every phone uses.
 
@@ -78,8 +83,8 @@ The APK holds only the 64-bit ARM (arm64) build, which nearly every phone uses.
 GitHub Actions ([`build.yml`](../.github/workflows/build.yml)) tests and builds all the apps on every push. To publish a release, set the version in `o3in/__init__.py` and `pyproject.toml`, push, then push a tag:
 
 ```bash
-git tag -a v1.3.2 -m "O3in 1.3.2"
-git push origin v1.3.2
+git tag -a v1.5.0 -m "O3in 1.5.0"
+git push origin v1.5.0
 ```
 
 The tag's build publishes the apps as the latest release. Apps that people already have find it within an hour and offer **Update**.
@@ -172,12 +177,15 @@ o3in/
   quality.py     formats, modes, best-quality choice, containers
   adapters/      yt-dlp and gallery-dl, chosen per website
   merge.py       joins video and sound with ffmpeg (no re-encoding), checks files with ffprobe
+  reframe.py     auto framing: finds faces and movement, glides and zooms, crops to 9:16, 4:5, 1:1
+                 or 16:9 (or fits the whole picture over blurred sides); evens out the sound
+  captions.py    auto captions: whisper.cpp speech to text, short phrases lit word by word
   signin.py      per-site sign-in from your browser, read on your computer only
   update.py      in-app updates from GitHub releases
   android.py     the bridge the Android app calls
   queue.py       the download queue, with retries
   runtime.py     finds the bundled tools inside the app
-android/         the Android app (Kotlin, Android's own widgets, Chaquopy)
+android/         the Android app (Kotlin, Jetpack Compose + Material 3, Chaquopy)
 packaging/       the app recipe, icons, Windows installer, Linux installer
 scripts/         build_app.py, fetch_ffmpeg.py, make_icons.py
 tests/           the tests (pytest)

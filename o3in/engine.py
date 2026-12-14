@@ -194,6 +194,7 @@ class Engine:
             write_subtitles=complete or (self.config.write_subtitles and bool(selections) and prefs.mode != Mode.AUDIO_ONLY),
             write_thumbnail=complete or self.config.write_thumbnail,
             items=self._chosen_files(post, prefs, selections),
+            container_chosen=bool(prefs.container),
         )
         files: list[Path] = []
         adapter = self.adapters[post.adapter]

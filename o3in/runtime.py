@@ -97,6 +97,25 @@ def prepare_environment() -> None:
     extra = [str(d) for d in tool_dirs() if str(d) not in current]
     if extra:
         os.environ["PATH"] = os.pathsep.join(extra + [p for p in current if p])
+    use_certificates()
+
+
+def use_certificates(env: dict | None = None) -> None:
+    """Give ffmpeg and ffprobe a list of trusted certificates. Ready-made ffmpeg builds use
+    OpenSSL, which on macOS (and in packaged apps) can't see the system's certificates, so every
+    https link fails with "certificate verify failed": stream downloads yt-dlp hands to ffmpeg,
+    and reading a video's details from its link. Uses the same list as yt-dlp (certifi). A list the
+    person set themselves is kept."""
+    env = os.environ if env is None else env
+    if android() or env.get("SSL_CERT_FILE"):
+        return
+    try:
+        import certifi
+    except ImportError:
+        return
+    path = certifi.where()
+    if os.path.isfile(path):
+        env["SSL_CERT_FILE"] = path
 
 
 def check_window() -> int:

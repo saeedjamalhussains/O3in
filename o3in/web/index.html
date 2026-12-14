@@ -6,359 +6,358 @@
 <meta name="o3in-token" content="__O3IN_TOKEN__">
 <title>O3in</title>
 <style>
+/* ================= O3in, redesigned =================
+   Following Apple's Human Interface Guidelines: a sidebar for the three places, grouped lists
+   (label on the left, control on the right), one default button, options revealed only when
+   asked for, system fonts and colours, light and dark. Flat: areas are told apart by shading
+   and space, never by lines. Each system gets its own fonts, accent and shapes (see the end). */
 :root{
-  --bg:#f5f4f0;--surface:#fff;--sunk:#eeede8;--ink:#191917;--ink-2:#55544f;--muted:#8a8882;--line:#e3e1da;--line-2:#d3d0c7;
-  --accent:#2d5b4f;--accent-2:#e3eeea;--accent-ink:#fff;--bad:#a8382f;--bad-2:#f8e9e6;--good:#2f6b3c;--warn:#8a5a12;
-  --r:14px;--r-s:9px;--shadow:0 1px 2px rgba(20,20,15,.05),0 6px 20px rgba(20,20,15,.05);
+  --bg:#f4f4f2;--side:#ebebe8;--surface:#fff;--sunk:#efefec;--hover:rgba(0,0,0,.05);--sel:rgba(0,0,0,.08);
+  --ink:#1b1b19;--ink-2:#4a4a46;--muted:#77766f;
+  --accent:#2d6a58;--accent-2:rgba(45,106,88,.12);--accent-ink:#fff;--bad:#b3261e;--bad-2:rgba(179,38,30,.09);--good:#2f6b3c;--warn:#8a5a12;
+  --r:12px;--r-s:8px;--fs:14px;--fs-s:12.5px;--fs-title:24px;
   --ease:cubic-bezier(.2,.7,.3,1);
 }
 @media (prefers-color-scheme:dark){:root{
-  --bg:#121211;--surface:#1b1b19;--sunk:#161614;--ink:#ecebe6;--ink-2:#bdbbb4;--muted:#8d8b84;--line:#2a2a27;--line-2:#3a3935;
-  --accent:#86c2ad;--accent-2:#1f2f2a;--accent-ink:#0d1a16;--bad:#eb8a80;--bad-2:#2e1c1a;--good:#8cc796;--warn:#e0b066;
-  --shadow:none}}
+  --bg:#151514;--side:#1c1c1b;--surface:#1f1f1e;--sunk:#2a2a28;--hover:rgba(255,255,255,.05);--sel:rgba(255,255,255,.09);
+  --ink:#ecebe6;--ink-2:#c4c3bd;--muted:#9a9993;
+  --accent:#86c2ad;--accent-2:rgba(134,194,173,.15);--accent-ink:#0d1a16;--bad:#f2948b;--bad-2:rgba(242,148,139,.12);--good:#8cc796;--warn:#e0b066}}
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+html{-webkit-text-size-adjust:100%;overscroll-behavior:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs)/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;
+  user-select:none;-webkit-user-select:none;cursor:default}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
+button,label,select{cursor:default}
+a{cursor:pointer;color:var(--accent)}
+textarea,input,.post h2,.post .sub,.cap,.fmt,.alert,.files,.err,.msg,.note-warn,.note-ok,details p{user-select:text;-webkit-user-select:text}
+img{-webkit-user-drag:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.wrap{max-width:820px;margin:0 auto;padding:28px 16px 80px}
+textarea:focus,textarea:focus-visible{outline:none}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* header */
-.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px;flex-wrap:wrap}
-.brand{display:flex;align-items:baseline;gap:10px}
-.brand b{font-size:22px;letter-spacing:-.4px}
-.brand span{color:var(--muted);font-size:13px}
-.tabs{display:flex;background:var(--sunk);border-radius:999px;padding:3px}
-.tabs button{border:0;background:none;padding:6px 14px;border-radius:999px;color:var(--ink-2);font-size:14px;display:flex;gap:6px;align-items:center}
-.tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
-.count{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:inline-grid;place-items:center}
+/* ---------- window: sidebar and content ---------- */
+.app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;background:var(--side);padding:18px 10px;display:flex;flex-direction:column;gap:2px}
+.brand{font-weight:700;font-size:16px;letter-spacing:-.2px;padding:4px 10px 16px}
+.side [role=tab]{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;border:0;background:none;padding:6px 10px;border-radius:var(--r-s);text-align:left;color:var(--ink)}
+.side [role=tab] svg{flex:none;color:var(--accent)}
+.side [role=tab]:hover{background:var(--hover)}
+.side [role=tab][aria-selected=true]{background:var(--sel);font-weight:600}
+.count{margin-left:auto;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;display:inline-grid;place-items:center}
 .count:empty{display:none}
+.side .foot{margin-top:auto;padding:10px;color:var(--muted);font-size:var(--fs-s);display:grid;gap:4px;justify-items:start}
+.side .foot .btn-q{padding:2px 0;font-size:var(--fs-s)}
+.main{min-width:0}
+.wrap{max-width:780px;margin:0 auto;padding:26px 28px 72px}
+.pagehead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.pagehead h1{font-size:var(--fs-title);line-height:1.2;font-weight:700;letter-spacing:-.4px;margin:0}
+.pagehead p{margin:4px 0 0;color:var(--muted);flex-basis:100%}
+@media (max-width:720px){
+  .app{grid-template-columns:1fr}
+  .side{z-index:5;height:auto;flex-direction:row;align-items:center;gap:4px;padding:8px 12px;overflow-x:auto}
+  .brand{padding:0 10px 0 4px}
+  .side [role=tab]{width:auto;flex:none}
+  .side .foot{display:none}
+  .wrap{padding:18px 14px 56px}
+  .pagehead h1{font-size:20px}}
+@media (max-width:560px){
+  .brand{display:none}
+  .side{gap:2px;padding:6px;overflow:visible}
+  .side [role=tab]{flex:1 1 0;position:relative;flex-direction:column;justify-content:center;gap:2px;min-height:48px;padding:5px 2px;font-size:11px;text-align:center}
+  .side [role=tab] .count{position:absolute;top:3px;left:calc(50% + 6px);margin:0;min-width:17px;height:17px;font-size:10px}}
+.foot-narrow{display:none;justify-content:center;gap:12px;color:var(--muted);font-size:var(--fs-s);margin-top:28px}
+@media (max-width:720px){.foot-narrow{display:flex}}
 
-/* input */
-.drop{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);transition:border-color .15s}
+/* ---------- groups: inset lists ---------- */
+.label{font-size:var(--fs-s);font-weight:600;color:var(--muted);margin:22px 4px 7px}
+.group{background:var(--surface);border-radius:var(--r);overflow:clip}
+.group+.group,.drop+.group{margin-top:14px}
+.pad{padding:14px 16px}
+.row{display:flex;align-items:center;gap:12px;min-height:44px;padding:9px 16px}
+.grow{flex:1;min-width:0}
+.cap-note{margin:6px 16px 10px}
+.row small,.field small,.choice small{display:block;color:var(--muted);font-size:var(--fs-s);line-height:1.35;margin-top:1px}
+details>summary{list-style:none}
+details>summary::-webkit-details-marker{display:none}
+summary.row:hover,.choice:hover{background:var(--hover)}
+.disc svg.chev{flex:none;color:var(--muted);transition:transform .15s var(--ease)}
+details[open]>summary .chev{transform:rotate(90deg)}
+/* choice list (one of several): the chosen one has a tick */
+.choice{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;border:0;background:none;text-align:left;padding:9px 16px}
+.choice b{font-weight:500}
+.choice .tick{flex:none;color:var(--accent);visibility:hidden}
+.choice[aria-checked=true] .tick{visibility:visible}
+.choice[aria-checked=true] b{font-weight:600}
+.more-choices>summary{color:var(--accent);min-height:40px}
+/* form rows: label left, control right */
+.field{display:grid;grid-template-columns:minmax(110px,38%) minmax(0,1fr);align-items:center;gap:6px 14px;min-height:44px;padding:8px 16px}
+.field>:last-child{justify-self:end;max-width:100%}
+.field .sub-k{color:var(--muted);font-weight:400}
+.custom{background:var(--sunk);background:color-mix(in srgb,var(--sunk) 45%,transparent);padding:4px 0}
+.custom .field{padding-left:32px}
+select{appearance:none;-webkit-appearance:none;border:0;background:var(--sunk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center;
+  border-radius:var(--r-s);padding:5px 30px 5px 11px;min-height:30px;max-width:100%;text-overflow:ellipsis}
+select:hover{filter:brightness(.97)}
+/* on/off switch */
+.switch{position:relative;flex:none;width:42px;height:26px;border:0;border-radius:13px;background:var(--sel);padding:0;transition:background-color .2s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s var(--ease)}
+.switch[aria-checked=true]{background:var(--accent)}
+.switch[aria-checked=true]::after{transform:translateX(16px)}
+.switch:disabled{opacity:.4}
+@media (max-width:560px){.field{grid-template-columns:1fr}.field>:last-child{justify-self:start}}
+
+/* ---------- link box ---------- */
+.drop{background:var(--surface);border-radius:var(--r);transition:background-color .15s}
 .drop.over{background:var(--accent-2)}
-.drop textarea{display:block;width:100%;border:0;background:none;resize:none;padding:16px 16px 6px;min-height:58px;max-height:220px;font-size:16px;outline:none}
+.drop textarea{display:block;width:100%;border:0;background:none;resize:none;padding:15px 16px 4px;min-height:56px;max-height:220px;font-size:15px}
 .drop textarea::placeholder{color:var(--muted)}
-@media (max-width:560px){.drop textarea{min-height:80px}}
-.drop-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px 8px 16px;flex-wrap:wrap}
-.hint{color:var(--muted);font-size:13px}
+.drop-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 8px 8px 16px;flex-wrap:wrap}
+.hint{color:var(--muted);font-size:var(--fs-s)}
 .links{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.link{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 10px 3px 4px;border-radius:999px;background:var(--surface);font-size:13px}
+.link{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 10px 3px 4px;border-radius:999px;background:var(--sunk);font-size:var(--fs-s)}
 .link.bad{background:var(--bad-2);color:var(--bad);padding-left:10px}
 .link .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px;color:var(--ink-2)}
+.pf{display:inline-grid;place-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--accent-2);color:var(--accent);white-space:nowrap}
 
-/* platform badge */
-.pf{display:inline-grid;place-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.2px;background:var(--accent-2);color:var(--accent);white-space:nowrap}
+/* ---------- buttons ---------- */
+.btn{border:0;background:var(--sunk);border-radius:var(--r-s);padding:5px 12px;min-height:30px}
+.btn:hover{filter:brightness(.96)}
+.btn-q{border:0;background:none;color:var(--accent);padding:5px 9px;border-radius:var(--r-s);min-height:30px}
+a.btn-q{text-decoration:none;display:inline-flex;align-items:center}
+.btn-q:hover{background:var(--hover)}
+.primary{border:0;background:var(--accent);color:var(--accent-ink);border-radius:var(--r-s);padding:8px 20px;min-height:36px;font-weight:600;white-space:nowrap;transition:filter .15s}
+.primary:hover:not(:disabled){filter:brightness(1.07)}
+.primary:disabled{opacity:.45}
+.btn:disabled,.btn-q:disabled{opacity:.5}
+.chip{border:0;background:var(--sunk);border-radius:999px;padding:3px 10px;font-size:var(--fs-s)}
+.chip:disabled{opacity:.45}
 
-/* buttons */
-.btn{background:var(--surface);border-radius:var(--r-s);padding:7px 12px;font-size:14px}
-.btn:hover{border-color:var(--ink-2)}
-.btn-q{border:0;background:none;color:var(--ink-2);padding:6px 10px;border-radius:var(--r-s);font-size:14px}
-a.btn-q{text-decoration:none;display:inline-block}
-.btn-q:hover{background:var(--sunk);color:var(--ink)}
-.primary{border:0;background:var(--accent);color:var(--accent-ink);border-radius:var(--r-s);padding:11px 22px;font-weight:600;font-size:15px;white-space:nowrap;transition:filter .15s,transform .1s}
-.primary:hover:not(:disabled){filter:brightness(1.08)}
-.primary:active:not(:disabled){transform:translateY(1px)}
-.primary:disabled{opacity:.45;cursor:not-allowed}
-.btn,.btn-q,.chip,.mode,.tabs button{transition:background-color .15s,border-color .15s,color .15s}
-.btn:disabled,.btn-q:disabled{opacity:.5;cursor:default}
-
-/* post card */
-.card{background:var(--surface);border-radius:var(--r);box-shadow:var(--shadow);margin-top:16px;overflow:clip}
-.post{display:flex;gap:18px;align-items:flex-start;padding:16px}
-.post .media{flex:0 0 auto;position:relative;width:var(--mw,240px);aspect-ratio:var(--ar,16/9);max-height:420px;background:var(--sunk);border-radius:8px;overflow:hidden}
-.post .media.portrait{--mw:150px}
-.post .media.square{--mw:176px}
+/* ---------- the post ---------- */
+.post{display:flex;gap:16px;align-items:flex-start;padding:14px}
+.post .media{flex:0 0 auto;position:relative;width:var(--mw,220px);aspect-ratio:var(--ar,16/9);max-height:380px;background:var(--sunk);border-radius:var(--r-s);overflow:hidden}
+.post .media.portrait{--mw:140px}
+.post .media.square{--mw:164px}
 .post .media img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.post .media.nothumb::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,var(--sunk),var(--line))}
-.post .media .dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:12px;padding:1px 6px;border-radius:4px;font-variant-numeric:tabular-nums}
+.post .media .dur{position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.72);color:#fff;font-size:11.5px;padding:1px 6px;border-radius:4px;font-variant-numeric:tabular-nums}
 .post .meta{flex:1 1 auto;min-width:0;padding-top:2px}
-.post h2{font-size:17px;line-height:1.35;letter-spacing:-.1px;margin:8px 0 4px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.sub{color:var(--muted);font-size:13px}
-.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.tag{font-size:12px;padding:2px 8px;border-radius:999px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.post h2{font-size:16px;line-height:1.35;margin:8px 0 3px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sub{color:var(--muted);font-size:var(--fs-s)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.tag{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--ink-2);font-variant-numeric:tabular-nums}
 .tag.hi{background:var(--accent-2);color:var(--accent);font-weight:600}
-@media (max-width:560px){.post{flex-direction:column;gap:12px}.post .media{width:100%;max-height:none}.post .media.portrait{width:min(62%,260px);align-self:center}.post .media.square{width:min(78%,320px);align-self:center}}
+.who{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--good);margin-left:6px}
+@media (max-width:560px){.post{flex-direction:column;gap:12px}.post .media{width:100%;max-height:none}.post .media.portrait{width:min(62%,240px);align-self:center}.post .media.square{width:min(78%,300px);align-self:center}}
 
-.section{padding:16px;}
-.label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin:0 0 8px}
-
-/* segmented modes */
-.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
-.mode{text-align:left;border:0;background:var(--sunk);border-radius:var(--r-s);padding:10px 12px}
-.mode b{display:block;font-size:14px;font-weight:600}
-.mode small{display:block;color:var(--muted);font-size:12px;line-height:1.4;margin-top:2px}
-.mode:hover{background:color-mix(in srgb,var(--ink) 9%,var(--surface))}
-.mode[aria-pressed=true]{background:var(--accent-2)}
-.mode[aria-pressed=true] small{color:var(--ink-2)}
-.section.custom{padding-top:4px}
-
-/* option chips */
-.opt{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;align-items:start;margin-top:12px}
-.opt:first-child{margin-top:0}
-.opt .k{font-size:13px;color:var(--ink-2);padding-top:5px}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{background:var(--surface);border-radius:999px;padding:4px 11px;font-size:13px;font-variant-numeric:tabular-nums}
-.chip:hover{border-color:var(--ink-2)}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-@media (max-width:560px){.opt{grid-template-columns:1fr}.opt .k{padding:0}}
-
-/* gallery */
+/* gallery (items of a carousel) */
 .gallery{display:flex;flex-wrap:wrap;gap:6px}
-.gallery figure{margin:0;position:relative;flex:0 0 auto;height:120px;aspect-ratio:var(--ar,1);max-width:100%;background:var(--sunk);border-radius:8px;overflow:hidden;transition:opacity .15s,box-shadow .15s}
+.gallery figure{margin:0;position:relative;flex:0 0 auto;height:110px;aspect-ratio:var(--ar,1);max-width:100%;background:var(--sunk);border-radius:var(--r-s);overflow:hidden;transition:opacity .15s}
 .gallery img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.gallery figcaption{position:absolute;left:4px;top:4px;white-space:nowrap;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:4px}
+.gallery figcaption{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:0 5px;border-radius:4px}
 .gallery figure.off{opacity:.4}
-.gallery.pickable figure{cursor:pointer;outline-offset:2px}
-.gallery.pickable figure:focus-visible{outline:2px solid var(--accent)}
-.gallery.pickable figure::after{content:"✓";position:absolute;right:4px;top:4px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+.gallery.pickable figure::after{content:"✓";position:absolute;right:4px;top:4px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
 .gallery.pickable figure.off::after{content:"";background:rgba(0,0,0,.35)}
 .pickbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px}
-.pickbar .label{margin:0}
 .pickbar .btns{display:flex;gap:6px}
-.pickbar .btn{padding:3px 10px;font-size:13px}
-@media (max-width:560px){.gallery{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding-inline:16px;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none}.gallery figure{height:140px;scroll-snap-align:start}}
+@media (max-width:560px){.gallery{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none}.gallery figure{height:130px;scroll-snap-align:start}}
 
-/* summary */
-.action{position:sticky;bottom:0;z-index:2;background:var(--sunk);box-shadow:0 -8px 20px -16px rgba(0,0,0,.35)}
-.summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 16px;flex-wrap:wrap}
+/* social versions */
+.frame-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.chip.frame{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:9px;text-align:left;padding:9px 12px;border-radius:var(--r-s);font-size:var(--fs)}
+.chip.frame .shape{grid-row:span 2}
+.chip.frame small{color:var(--muted);font-size:var(--fs-s);line-height:1.3}
+.chip.frame[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.chip.frame[aria-pressed=true] small{color:inherit;opacity:.85}
+.shape{display:inline-block;border:1.5px solid currentColor;border-radius:2px;flex:none}
+.frame-note{margin:10px 0 0}
+
+/* ---------- the bar with the main button ---------- */
+.action{position:sticky;bottom:12px;z-index:3;margin-top:16px;background:color-mix(in srgb,var(--surface) 92%,transparent);border-radius:var(--r);
+  -webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);box-shadow:0 8px 28px -12px rgba(0,0,0,.28)}
 @media (max-width:560px),(max-height:520px){.action{position:static;box-shadow:none}.summary .primary{width:100%}}
-.summary .what{min-width:0;flex:1 1 280px}
+.summary{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px 12px 16px;flex-wrap:wrap}
+.summary .what{min-width:0;flex:1 1 260px}
 .summary .what b{font-weight:600}
-.summary .note{color:var(--muted);font-size:13px;margin-top:2px}
-.saveto{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:10px 16px;font-size:13px}
+.summary .note{color:var(--muted);font-size:var(--fs-s);margin-top:2px}
+.saveto{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:10px 16px 0;font-size:var(--fs-s)}
 .saveto .k{color:var(--muted)}
-.saveto .folder{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:min(56ch,100%);background:var(--surface);border-radius:999px;padding:4px 12px 4px 9px;font-weight:600;font-size:13px}
-.saveto .folder:hover{border-color:var(--ink-2)}
-.saveto .folder svg{flex:0 0 auto;color:var(--accent)}
+.saveto .folder{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:min(52ch,100%);border:0;background:var(--sunk);border-radius:999px;padding:3px 12px 3px 9px;font-weight:600;font-size:var(--fs-s)}
+.saveto .folder:hover{filter:brightness(.96)}
+.saveto .folder svg{flex:none;color:var(--accent)}
 .saveto .folder span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.saveto .folder small{color:var(--muted);font-weight:500;font-size:12px;margin-left:2px}
-.saveto label{display:inline-flex;gap:6px;align-items:center;color:var(--ink-2);cursor:pointer;margin-left:auto}
+.saveto .folder small{color:var(--muted);font-weight:500;margin-left:2px}
+.saveto label{display:inline-flex;gap:6px;align-items:center;color:var(--ink-2);margin-left:auto}
 .saveto .err{flex-basis:100%}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;height:15px;margin:0}
 .err{color:var(--bad)}.ok{color:var(--good)}.warn{color:var(--warn)}
-.alert{background:var(--bad-2);color:var(--bad);border-radius:var(--r-s);padding:10px 12px;font-size:14px}
+.alert{background:var(--bad-2);color:var(--bad);border-radius:var(--r-s);padding:10px 12px}
 .alert .avail{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .alert .avail .chip{background:var(--surface);color:var(--ink)}
-/* expandable rows: All formats, Caption */
-.more{background:var(--sunk);border-radius:var(--r-s)}
-.more+.more{margin-top:8px}
-.more summary{display:flex;align-items:center;gap:10px;padding:11px 14px;list-style:none;font-weight:600;font-size:14px;color:var(--ink);cursor:default}
-.more summary::-webkit-details-marker{display:none}
-.more summary .meta{flex:1;min-width:0;color:var(--muted);font-weight:400;font-size:13px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.more summary svg{flex:0 0 auto;color:var(--muted);transition:transform .15s}
-.more[open] summary svg{transform:rotate(90deg)}
-.more[open] summary .meta{visibility:hidden}
-.more .body{padding:0 14px 14px}
-/* formats */
-.fgroup{font-size:12px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+
+/* ---------- more options: formats and caption ---------- */
+.more>summary .meta{max-width:55%;color:var(--muted);font-size:var(--fs-s);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more[open]>summary .meta{visibility:hidden}
+.more .body{padding:0 16px 14px}
+.fgroup{font-size:var(--fs-s);font-weight:600;color:var(--muted);margin:10px 0 4px}
 .fgroup:first-child{margin-top:0}
-.fmt{display:grid;grid-template-columns:minmax(120px,1.4fr) .8fr .9fr .8fr .7fr minmax(64px,.8fr);gap:10px;align-items:center;padding:7px 10px;border-radius:6px;font-size:13px;font-variant-numeric:tabular-nums}
+.fmt{display:grid;grid-template-columns:minmax(120px,1.4fr) .8fr .9fr .8fr .7fr minmax(64px,.8fr);gap:10px;align-items:center;padding:7px 10px;border-radius:6px;font-size:var(--fs-s);font-variant-numeric:tabular-nums}
 .fmt.aud{grid-template-columns:minmax(120px,1.4fr) .9fr 1.7fr .7fr minmax(64px,.8fr)}
-.fmt.head{color:var(--muted);font-size:12px;padding-top:0;padding-bottom:2px}
-.fmt.alt{background:color-mix(in srgb,var(--surface) 55%,transparent)}
+.fmt.head{color:var(--muted);padding-top:0;padding-bottom:2px}
+.fmt.alt{background:color-mix(in srgb,var(--sunk) 60%,transparent)}
 .fmt b{font-weight:600}
 .fmt .dim{color:var(--muted)}
 .fmt .r{text-align:right}
 .fmt.on{background:var(--accent-2)!important}
-.fmt.on b::after{content:"Selected";margin-left:8px;font-size:11px;font-weight:600;color:var(--accent);background:var(--surface);border-radius:999px;padding:1px 7px}
+.fmt.on b::after{content:"Selected";margin-left:8px;font-size:11px;font-weight:600;color:var(--accent)}
 .fscroll{overflow-x:auto}
 .fscroll>div{min-width:520px}
-/* caption */
-.cap{white-space:pre-wrap;font-size:14px;line-height:1.55;color:var(--ink);margin:0;overflow-wrap:anywhere}
+.cap{white-space:pre-wrap;line-height:1.55;margin:0;overflow-wrap:anywhere}
 .cap.clamp{display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
 .capbar{display:flex;gap:6px;margin-top:10px}
 
-/* loading */
-.skel{padding:16px;display:grid;grid-template-columns:200px 1fr;gap:16px}
+/* ---------- loading ---------- */
+.skel{padding:14px;display:grid;grid-template-columns:200px 1fr;gap:16px}
 .skel i{display:block;background:var(--sunk);border-radius:6px;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.5}}
 @media (max-width:560px){.skel{grid-template-columns:1fr}}
-@media (prefers-reduced-motion:reduce){.skel i{animation:none}}
 
-/* queue */
-.job{display:grid;grid-template-columns:80px 1fr auto;gap:14px;padding:14px 16px;align-items:center}
-.job .th{width:80px;aspect-ratio:16/10;background:var(--sunk);border-radius:8px;overflow:hidden}
+/* ---------- queue ---------- */
+.job{display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:14px;padding:12px 16px;align-items:center}
+.job+.job{margin-top:2px}
+.job .th{width:76px;aspect-ratio:16/10;background:var(--sunk);border-radius:6px;overflow:hidden}
 .job .th img{width:100%;height:100%;object-fit:cover;display:block}
-.job .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;font-weight:600}
+.job .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .job .acts{display:flex;gap:4px;align-items:center}
 .st{display:inline-flex;align-items:center;gap:5px}
 .st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .st.ok::before{background:var(--good)}.st.err::before{background:var(--bad)}.st.live::before{background:var(--accent);animation:pulse 1.2s ease-in-out infinite}
-@media (max-width:560px){.job{grid-template-columns:56px 1fr}.job .th{width:56px}.job .acts{grid-column:2}}
-.bar{height:4px;background:var(--sunk);border-radius:2px;margin-top:6px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
+@media (max-width:560px){.job{grid-template-columns:56px minmax(0,1fr)}.job .th{width:56px}.job .acts{grid-column:2}}
+.bar{height:4px;background:var(--sunk);border-radius:2px;margin-top:7px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:2px;transition:width .4s}
 .bar.ind i{width:30%;animation:ind 1.2s ease-in-out infinite}
 @keyframes ind{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
-@media (prefers-reduced-motion:reduce){.bar.ind i{animation:none;width:100%;opacity:.45}.bar i{transition:none}}
-.files{font-size:12px;color:var(--muted);margin-top:4px;word-break:break-all}
-.empty{padding:48px 16px;text-align:center;color:var(--muted)}
+.files{font-size:var(--fs-s);color:var(--muted);margin-top:4px;word-break:break-all}
+.empty{padding:44px 16px;text-align:center;color:var(--muted)}
 .empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
-.toolbar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:10px 16px;flex-wrap:wrap}
-/* sign-in */
+.empty svg{color:var(--muted);margin-bottom:8px}
+
+/* ---------- sign-ins ---------- */
 .signin{margin-top:14px;border-radius:var(--r-s);padding:14px;background:var(--sunk)}
 .signin h3{margin:0 0 10px;font-size:15px}
+.signin .btn{background:var(--surface)}
 .steps{margin:0;padding:0;list-style:none;display:grid;gap:12px}
-.steps li{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start;font-size:14px}
+.steps li{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start}
 .steps .n{width:22px;height:22px;border-radius:50%;background:var(--accent-2);color:var(--accent);display:grid;place-items:center;font-size:12px;font-weight:700}
-.steps a{color:var(--accent);font-weight:600;text-decoration:none}.steps a:hover{text-decoration:underline}
+.steps a{font-weight:600;text-decoration:none}.steps a:hover{text-decoration:underline}
 .fine{color:var(--muted);font-size:12px;margin:12px 0 0;line-height:1.45}
 .note-ok{color:var(--good)}.note-warn{color:var(--warn)}
-.who{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--good);margin-left:6px}
-.srow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;padding:12px 16px;}
-.srow select{background:var(--bg);border-radius:var(--r-s);padding:6px 8px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:12px 16px;min-height:56px}
+.srow+.srow{margin-top:2px}
 .srow .act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.srow .msg{grid-column:1/-1;font-size:13px}
+.srow .open{font-size:var(--fs-s);text-decoration:none;margin-left:4px}.srow .open:hover{text-decoration:underline}
+.srow .act .btn-q{min-width:64px}
+.srow .msg{grid-column:1/-1;font-size:var(--fs-s)}
 @media (max-width:560px){.srow{grid-template-columns:1fr}.srow .act{justify-content:flex-start}}
-.upd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-2);border-radius:var(--r);padding:10px 14px;margin:0 0 14px;font-size:14px}
+
+/* ---------- update banner ---------- */
+.upd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accent-2);border-radius:var(--r);padding:10px 14px;margin:0 0 16px}
 .upd .grow{flex:1;min-width:200px}
-.upd .bar{margin-top:6px}
-.upd .x{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:4px 6px;border-radius:var(--r-s)}
+.upd .x{border:0;background:none;color:var(--muted);font-size:18px;line-height:1;padding:4px 8px;border-radius:var(--r-s)}
 .upd .x:hover{color:var(--ink)}
 .upd a.primary{text-decoration:none}
-.foot{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;justify-content:center;color:var(--muted);font-size:12px;margin:22px 0 8px}
-.foot label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
-.foot .btn-q{font-size:12px;padding:3px 8px}
-[hidden]{display:none!important}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
-/* ================= native look per system =================
-   The server sets <html data-os="mac|win|linux">. Each block follows that system's own
-   design guidelines: macOS (Apple HIG), Windows 11 (Fluent), Linux (GNOME / libadwaita). */
-
-/* --- behaviour shared by all: feel like an app, not a web page --- */
-html{overscroll-behavior:none}
-body{user-select:none;-webkit-user-select:none;cursor:default}
-button,.mode,.chip,.gallery figure,label{cursor:default}
-a{cursor:pointer}
-textarea,input,select,.post h2,.post .sub,details p,.cap,.fmt,.alert,.files,.err,.msg,.note-warn,.note-ok,td{user-select:text;-webkit-user-select:text}
-input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;height:15px;margin:0}
-img{-webkit-user-drag:none}
+/* ================= each system's own look =================
+   The server sets <html data-os="mac|win|linux">: macOS (Apple HIG), Windows 11 (Fluent),
+   Linux (GNOME / libadwaita). Colours, fonts, sizes and corner shapes follow each one. */
 
 /* ---------- macOS ---------- */
 [data-os=mac]{
-  --bg:#f5f5f7;--surface:#fff;--sunk:#f0f0f2;--ink:#1d1d1f;--ink-2:#3c3c43;--muted:#86868b;--line:rgba(0,0,0,.09);--line-2:rgba(0,0,0,.16);
-  --accent:#007aff;--accent-2:rgba(0,122,255,.1);--accent-ink:#fff;--good:#28a745;--bad:#e5372f;--bad-2:rgba(255,59,48,.1);--warn:#b25000;
-  --r:10px;--r-s:6px;--shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.06);
-}
+  --bg:#f5f5f7;--side:#e9e9ec;--surface:#fff;--sunk:rgba(118,118,128,.12);--hover:rgba(0,0,0,.045);--sel:rgba(0,0,0,.075);
+  --ink:#1d1d1f;--ink-2:#3c3c43;--muted:#6e6e73;
+  --accent:#007aff;--accent-2:rgba(0,122,255,.1);--accent-ink:#fff;--good:#248a3d;--bad:#d70015;--bad-2:rgba(255,59,48,.1);--warn:#b25000;
+  --r:10px;--r-s:6px;--fs:13px;--fs-s:11.5px;--fs-title:22px}
 @supports (color:AccentColor){[data-os=mac]{--accent:AccentColor;--accent-2:color-mix(in srgb,AccentColor 12%,transparent)}}
 @media (prefers-color-scheme:dark){[data-os=mac]{
-  --bg:#1e1e1e;--surface:#2a2a2c;--sunk:#232325;--ink:#f5f5f7;--ink-2:#d1d1d6;--muted:#98989d;--line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.16);
-  --accent:#0a84ff;--accent-2:rgba(10,132,255,.18);--good:#32d74b;--bad:#ff453a;--bad-2:rgba(255,69,58,.15);--warn:#ff9f0a;--shadow:0 0 0 .5px rgba(255,255,255,.06)}}
-[data-os=mac] body{font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;letter-spacing:-.08px}
-[data-os=mac] .brand b{font-size:20px;letter-spacing:-.3px}
-[data-os=mac] .tabs{background:rgba(118,118,128,.12);border:0;border-radius:8px;padding:2px}
-[data-os=mac] .tabs button{border-radius:6px;padding:3px 14px;font-size:13px;color:var(--ink)}
-[data-os=mac] .tabs button[aria-selected=true]{background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 .5px rgba(0,0,0,.04)}
-[data-os=mac] .btn{background:var(--surface);border:0;box-shadow:0 0 0 .5px rgba(0,0,0,.14),0 1px 1px rgba(0,0,0,.06);border-radius:6px;padding:3px 11px;font-size:13px}
-[data-os=mac] .btn:hover{border:0}
-[data-os=mac] .btn:active{filter:brightness(.94)}
-[data-os=mac] .primary{border-radius:8px;padding:7px 18px;font-size:13px;font-weight:500;box-shadow:0 1px 1px rgba(0,0,0,.1),inset 0 .5px 0 rgba(255,255,255,.25)}
-[data-os=mac] .btn-q{color:var(--accent);font-size:13px}
-[data-os=mac] .chip{font-size:12px;padding:3px 10px}
-[data-os=mac] .label{text-transform:none;letter-spacing:0;font-size:11px;font-weight:600;color:var(--muted)}
-[data-os=mac] :focus-visible{outline:none;box-shadow:0 0 0 3.5px color-mix(in srgb,var(--accent) 50%,transparent)}
+  --bg:#1e1e1e;--side:#252527;--surface:#2a2a2c;--sunk:rgba(118,118,128,.24);--hover:rgba(255,255,255,.05);--sel:rgba(255,255,255,.1);
+  --ink:#f5f5f7;--ink-2:#d1d1d6;--muted:#98989d;
+  --accent:#0a84ff;--accent-2:rgba(10,132,255,.18);--good:#32d74b;--bad:#ff6961;--bad-2:rgba(255,69,58,.15);--warn:#ff9f0a}}
+[data-os=mac] body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;letter-spacing:-.08px}
+[data-os=mac] .pagehead h1{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;letter-spacing:-.3px}
+[data-os=mac] .side [role=tab]{min-height:28px;padding:4px 10px;border-radius:6px}
+[data-os=mac] .side [role=tab][aria-selected=true]{font-weight:500}
+[data-os=mac] .primary{padding:5px 16px;min-height:28px;font-weight:500;border-radius:6px}
+[data-os=mac] .btn{padding:3px 11px;min-height:24px;border-radius:6px;background:var(--surface);box-shadow:0 .5px 2px rgba(0,0,0,.2)}
+[data-os=mac] .signin .btn{box-shadow:0 .5px 2px rgba(0,0,0,.2)}
+[data-os=mac] select{min-height:24px;padding:3px 28px 3px 10px;border-radius:6px}
 [data-os=mac] .drop textarea{font-size:14px}
-[data-os=mac] .post h2{font-size:15px;font-weight:600}
-@media (prefers-color-scheme:dark){[data-os=mac] .btn{background:#3a3a3c;box-shadow:0 0 0 .5px rgba(255,255,255,.08)}}
+[data-os=mac] .post h2{font-size:15px}
+[data-os=mac] .switch{width:38px;height:22px}
+[data-os=mac] .switch::after{width:18px;height:18px;top:2px;left:2px}
+[data-os=mac] .switch[aria-checked=true]::after{transform:translateX(16px)}
+[data-os=mac] :focus-visible{outline:none;box-shadow:0 0 0 3.5px color-mix(in srgb,var(--accent) 50%,transparent)}
+@media (prefers-color-scheme:dark){[data-os=mac] .btn,[data-os=mac] .signin .btn{background:#48484a;box-shadow:none}}
 
 /* ---------- Windows 11 (Fluent) ---------- */
 [data-os=win]{
-  --bg:#f3f3f3;--surface:#fbfbfb;--sunk:#f6f6f6;--ink:#1a1a1a;--ink-2:#454545;--muted:#727272;--line:rgba(0,0,0,.0803);--line-2:rgba(0,0,0,.14);
+  --bg:#f3f3f3;--side:#ebebeb;--surface:#fbfbfb;--sunk:rgba(0,0,0,.045);--hover:rgba(0,0,0,.04);--sel:rgba(0,0,0,.065);
+  --ink:#1a1a1a;--ink-2:#454545;--muted:#616161;
   --accent:#005fb8;--accent-2:rgba(0,95,184,.09);--accent-ink:#fff;--good:#0f7b0f;--bad:#c42b1c;--bad-2:#fde7e9;--warn:#9d5d00;
-  --r:8px;--r-s:4px;--shadow:0 2px 4px rgba(0,0,0,.04);
-}
+  --r:8px;--r-s:4px;--fs:14px;--fs-s:12px;--fs-title:28px}
 @supports (color:AccentColor){[data-os=win]{--accent:AccentColor;--accent-ink:AccentColorText;--accent-2:color-mix(in srgb,AccentColor 10%,transparent)}}
 @media (prefers-color-scheme:dark){[data-os=win]{
-  --bg:#202020;--surface:#2b2b2b;--sunk:#272727;--ink:#fff;--ink-2:#d0d0d0;--muted:#9a9a9a;--line:rgba(255,255,255,.0698);--line-2:rgba(255,255,255,.14);
-  --accent:#60cdff;--accent-2:rgba(96,205,255,.12);--accent-ink:#000;--good:#6ccb5f;--bad:#ff99a4;--bad-2:#442726;--warn:#fce100;--shadow:0 2px 4px rgba(0,0,0,.26)}}
-[data-os=win] body{font:14px/1.43 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-[data-os=win] .brand b{font:600 20px "Segoe UI Variable Display","Segoe UI",sans-serif}
-[data-os=win] .tabs{background:none;border:0;padding:0;gap:4px}
-[data-os=win] .tabs button{position:relative;border-radius:4px;padding:6px 12px;color:var(--ink-2);font-size:14px}
-[data-os=win] .tabs button:hover{background:rgba(0,0,0,.04)}
-[data-os=win] .tabs button[aria-selected=true]{background:rgba(0,0,0,.06);box-shadow:none;color:var(--ink);font-weight:600}
-[data-os=win] .btn{background:var(--surface);border-radius:4px;padding:5px 12px;font-size:14px}
-[data-os=win] .btn:hover{background:var(--sunk);border-color:var(--line-2)}
-[data-os=win] .primary{border-radius:4px;padding:7px 20px;font-size:14px;font-weight:400;border:1px solid rgba(255,255,255,.08)}
-[data-os=win] .primary:hover:not(:disabled){filter:brightness(.92)}
-[data-os=win] .btn-q{border-radius:4px}
-[data-os=win] .chip{border-radius:4px}
-[data-os=win] [data-os=win] .label{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600;color:var(--ink)}
-[data-os=win] .pf,[data-os=win] .tag,[data-os=win] .link,[data-os=win] .saveto .folder{border-radius:4px}
-[data-os=win] :focus-visible{outline:2px solid var(--ink);outline-offset:1px;box-shadow:0 0 0 1px var(--bg)}
+  --bg:#202020;--side:#1c1c1c;--surface:#2b2b2b;--sunk:rgba(255,255,255,.06);--hover:rgba(255,255,255,.05);--sel:rgba(255,255,255,.08);
+  --ink:#fff;--ink-2:#d0d0d0;--muted:#a0a0a0;
+  --accent:#60cdff;--accent-2:rgba(96,205,255,.12);--accent-ink:#000;--good:#6ccb5f;--bad:#ff99a4;--bad-2:#442726;--warn:#fce100}}
+[data-os=win] body{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+[data-os=win] .pagehead h1,[data-os=win] .brand{font-family:"Segoe UI Variable Display","Segoe UI",sans-serif;font-weight:600}
+[data-os=win] .side [role=tab]{position:relative;border-radius:4px;min-height:36px}
+[data-os=win] .side [role=tab][aria-selected=true]{font-weight:400}
+[data-os=win] .side [role=tab][aria-selected=true]::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:2px;background:var(--accent)}
+[data-os=win] .primary{font-weight:400;border-radius:4px}
+[data-os=win] .pf,[data-os=win] .tag,[data-os=win] .link,[data-os=win] .chip,[data-os=win] .saveto .folder{border-radius:4px}
+[data-os=win] :focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 [data-os=win] ::-webkit-scrollbar{width:8px;height:8px}
-[data-os=win] ::-webkit-scrollbar-thumb{background:rgba(0,0,0,.35);border-radius:4px;border:2px solid transparent;background-clip:content-box}
-@media (prefers-color-scheme:dark){
-  [data-os=win] .tabs button:hover{background:rgba(255,255,255,.06)}
-  [data-os=win] ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.35);background-clip:content-box}}
+[data-os=win] ::-webkit-scrollbar-thumb{background:rgba(127,127,127,.45);border-radius:4px;border:2px solid transparent;background-clip:content-box}
 
 /* ---------- Linux (GNOME / libadwaita) ---------- */
 [data-os=linux]{
-  --bg:#fafafb;--surface:#fff;--sunk:#f6f5f4;--ink:rgba(0,0,6,.8);--ink-2:rgba(0,0,6,.7);--muted:rgba(0,0,6,.55);--line:rgba(0,0,6,.08);--line-2:rgba(0,0,6,.15);
-  --accent:#3584e4;--accent-2:rgba(53,132,228,.12);--accent-ink:#fff;--good:#26a269;--bad:#e01b24;--bad-2:rgba(224,27,36,.1);--warn:#9c6e03;
-  --r:12px;--r-s:6px;--shadow:0 0 0 1px rgba(0,0,6,.03),0 1px 3px 1px rgba(0,0,6,.07),0 2px 6px 2px rgba(0,0,6,.03);
-}
+  --bg:#fafafb;--side:#ebebed;--surface:#fff;--sunk:rgba(0,0,6,.07);--hover:rgba(0,0,6,.04);--sel:rgba(0,0,6,.1);
+  --ink:rgba(0,0,6,.82);--ink-2:rgba(0,0,6,.7);--muted:rgba(0,0,6,.58);
+  --accent:#3584e4;--accent-2:rgba(53,132,228,.12);--accent-ink:#fff;--good:#1b8553;--bad:#c01c28;--bad-2:rgba(224,27,36,.1);--warn:#9c6e03;
+  --r:12px;--r-s:6px;--fs:14.5px;--fs-s:13px;--fs-title:24px}
 @media (prefers-color-scheme:dark){[data-os=linux]{
-  --bg:#222226;--surface:#2e2e32;--sunk:#28282c;--ink:#fff;--ink-2:rgba(255,255,255,.85);--muted:rgba(255,255,255,.55);--line:rgba(255,255,255,.07);--line-2:rgba(255,255,255,.15);
-  --accent:#78aeed;--accent-2:rgba(120,174,237,.15);--accent-ink:#1e1e1e;--good:#8ff0a4;--bad:#ff7b63;--bad-2:rgba(255,123,99,.12);--warn:#f8e45c;--shadow:0 0 0 1px rgba(0,0,6,.09),0 1px 3px 1px rgba(0,0,6,.2)}}
-[data-os=linux] body{font:14.5px/1.45 "Adwaita Sans","Cantarell","Inter","Ubuntu","Noto Sans",system-ui,sans-serif}
-[data-os=linux] .brand b{font-size:20px;font-weight:800}
-[data-os=linux] .tabs{background:none;border:0;padding:0;gap:4px}
-[data-os=linux] .tabs button{border-radius:6px;padding:6px 14px;font-weight:600;color:var(--ink)}
-[data-os=linux] .tabs button:hover{background:rgba(0,0,6,.05)}
-[data-os=linux] .tabs button[aria-selected=true]{background:rgba(0,0,6,.1);box-shadow:none}
-[data-os=linux] .btn{background:rgba(0,0,6,.08);border:0;border-radius:6px;padding:6px 14px;font-weight:600;font-size:14px}
-[data-os=linux] .btn:hover{background:rgba(0,0,6,.12)}
-[data-os=linux] .primary{border-radius:6px;padding:9px 22px;font-size:14.5px}
-[data-os=linux] .btn-q{font-weight:600;border-radius:6px}
-[data-os=linux] .label{text-transform:none;letter-spacing:0;font-size:14.5px;font-weight:700;color:var(--ink)}
+  --bg:#222226;--side:#2e2e32;--surface:#36363a;--sunk:rgba(255,255,255,.1);--hover:rgba(255,255,255,.05);--sel:rgba(255,255,255,.1);
+  --ink:#fff;--ink-2:rgba(255,255,255,.85);--muted:rgba(255,255,255,.62);
+  --accent:#78aeed;--accent-2:rgba(120,174,237,.15);--accent-ink:#1e1e1e;--good:#8ff0a4;--bad:#ff7b63;--bad-2:rgba(255,123,99,.12);--warn:#f8e45c}}
+[data-os=linux] body{font-family:"Adwaita Sans","Cantarell","Inter","Ubuntu","Noto Sans",system-ui,sans-serif}
+[data-os=linux] .brand,[data-os=linux] .pagehead h1{font-weight:800}
+[data-os=linux] .side [role=tab]{font-weight:600}
+[data-os=linux] .btn,[data-os=linux] .btn-q{font-weight:600}
 [data-os=linux] :focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 50%,transparent);outline-offset:-1px}
-[data-os=linux] .saveto .folder{border:0;background:rgba(0,0,6,.08)}
-@media (prefers-color-scheme:dark){
-  [data-os=linux] .tabs button:hover{background:rgba(255,255,255,.07)}
-  [data-os=linux] .tabs button[aria-selected=true],[data-os=linux] .btn,[data-os=linux] .saveto .folder{background:rgba(255,255,255,.1)}
-  [data-os=linux] .btn:hover{background:rgba(255,255,255,.15)}}
-
-/* ================= flat: no decorative lines or outlines =================
-   Areas are told apart by shading, never by borders, hairline shadows or rings.
-   The only ring left is the keyboard focus on buttons (hidden for mouse clicks). */
-[data-os] .card,[data-os] .drop,[data-os] .tabs,[data-os] .chip,[data-os] .tag,[data-os] .link,
-[data-os] .btn,[data-os] .primary,[data-os] .signin,[data-os] .saveto .folder,[data-os] .action,[data-os] .upd{border:0;box-shadow:none}
-[data-os] .chip,[data-os] .tag,[data-os] .link,[data-os] .btn,[data-os] .saveto .folder,[data-os] .signin{background:var(--sunk)}
-[data-os] .chip:hover,[data-os] .btn:hover,[data-os] .saveto .folder:hover{background:color-mix(in srgb,var(--ink) 9%,var(--surface))}
-[data-os] .chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-[data-os] .tag.hi{background:var(--accent-2)}
-[data-os] .tabs{background:var(--sunk)}
-[data-os] .tabs button[aria-selected=true]{box-shadow:none}
-[data-os] .post{padding-bottom:4px}
-[data-os] .section{padding-top:8px}
-[data-os] .action{background:var(--sunk)}
-[data-os] .saveto{padding-bottom:0}
-[data-os] .job+.job,[data-os] .srow+.srow{margin-top:2px}
-[data-os] .job:nth-child(even),[data-os] .srow:nth-child(even){background:color-mix(in srgb,var(--sunk) 55%,transparent)}
-[data-os] td,[data-os] th{border:0}
-[data-os] tr:nth-child(even) td{background:color-mix(in srgb,var(--sunk) 60%,transparent)}
-[data-os] textarea:focus,[data-os] textarea:focus-visible,[data-os] input:focus,[data-os] input:focus-visible,[data-os] select:focus-visible{outline:none;box-shadow:none}
-[data-os] .gallery figure:focus-visible{outline:none;box-shadow:none}
-[data-os] .gallery.pickable figure::after{box-shadow:none}
-[data-os] .action .saveto .folder,[data-os] .signin .btn,[data-os] .summary .btn{background:var(--surface)}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="top">
-    <div class="brand"><b>O3in</b></div>
-    <nav class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-tab="get">Download</button>
-      <button role="tab" aria-selected="false" data-tab="queue">Queue <span class="count" id="qcount"></span></button>
-      <button role="tab" aria-selected="false" data-tab="signin">Sign-ins</button>
-    </nav>
-  </header>
+<div class="app">
+  <nav class="side" role="tablist" aria-label="O3in" aria-orientation="vertical">
+    <div class="brand">O3in</div>
+    <button role="tab" aria-selected="true" data-tab="get" data-name="Download"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg><span>Download</span></button>
+    <button role="tab" aria-selected="false" data-tab="frame" data-name="Frame" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 8v8M21 8v8"/></svg><span>Frame</span></button>
+    <button role="tab" aria-selected="false" data-tab="queue" data-name="Queue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Queue</span><span class="count" id="qcount" aria-label="active downloads"></span></button>
+    <button role="tab" aria-selected="false" data-tab="signin" data-name="Sign-ins"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span>Sign-ins</span></button>
+    <div class="foot">
+      <span id="ver"></span>
+      <button class="btn-q" type="button" id="checkUpd">Check for updates</button>
+      <span id="updNote"></span>
+    </div>
+  </nav>
+
+  <main class="main"><div class="wrap">
   <div class="upd" id="upd" role="status" aria-live="polite" hidden></div>
 
   <!-- DOWNLOAD -->
-  <section id="tab-get">
+  <section id="tab-get" role="tabpanel" aria-label="Download">
+    <div class="pagehead"><h1>Download</h1></div>
     <div class="drop" id="drop">
       <label class="sr" for="links">Links</label>
       <textarea id="links" rows="1" placeholder="Paste a link from YouTube, Instagram, Facebook, X, Reddit or Pinterest" autocomplete="off" spellcheck="false"></textarea>
@@ -371,30 +370,35 @@ img{-webkit-user-drag:none}
     <div id="stage" aria-live="polite"></div>
   </section>
 
-  <!-- QUEUE -->
-  <section id="tab-queue" hidden>
-    <div class="card" style="margin-top:0">
-      <div class="toolbar"><span class="sub" id="qsum">Nothing in the queue</span><button class="btn" id="pause" type="button">Pause queue</button></div>
-      <div id="jobs"><div class="empty"><b>Nothing in the queue</b>Paste a link on the Download tab to start.</div></div>
+  <!-- FRAME -->
+  <section id="tab-frame" role="tabpanel" aria-label="Frame" hidden>
+    <div class="pagehead"><h1>Frame for social apps</h1><p>Vertical, square or wide copies that keep the person or action in the picture, made on this computer. Start from a link or from a video you already have.</p></div>
+    <div class="drop" id="fdrop">
+      <label class="sr" for="flinks">Video links</label>
+      <textarea id="flinks" rows="1" placeholder="Paste a video link, or drop or choose your own video" autocomplete="off" spellcheck="false"></textarea>
+      <div class="drop-foot">
+        <span class="hint" id="fhint">One link per line.</span>
+        <span><button class="btn-q" id="fpaste" type="button">Paste</button><button class="btn-q" id="pickvid" type="button">Choose a video file…</button></span>
+        <input type="file" id="vidfile" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-m4v,.mp4,.mov,.mkv,.webm,.m4v" hidden>
+      </div>
     </div>
+    <div id="fstage"></div>
+  </section>
+
+  <!-- QUEUE -->
+  <section id="tab-queue" role="tabpanel" aria-label="Queue" hidden>
+    <div class="pagehead"><div><h1>Queue</h1><div class="sub" id="qsum" style="margin-top:4px">Nothing in the queue</div></div><button class="btn" id="pause" type="button">Pause queue</button></div>
+    <div class="group" id="jobs"></div>
   </section>
 
   <!-- SIGN-INS -->
-  <section id="tab-signin" hidden>
-    <div class="card" style="margin-top:0">
-      <div class="section" style="border:0;padding-bottom:4px">
-        <p style="margin:0 0 4px;font-weight:600">Use your own sign-in</p>
-        <p class="sub" style="margin:0">Sign in through your browser to access restricted content securely.</p>
-      </div>
-      <div id="signins" style=""></div>
-    </div>
+  <section id="tab-signin" role="tabpanel" aria-label="Sign-ins" hidden>
+    <div class="pagehead"><h1>Sign-ins</h1><p>For stories, private accounts you follow and age-restricted videos. O3in uses your own sign-in from your browser, on this computer only, and never sees your password.</p></div>
+    <div class="group" id="signins"></div>
   </section>
 
-  <footer class="foot">
-    <span id="ver"></span>
-    <button class="btn-q" type="button" id="checkUpd">Check for updates</button>
-    <span id="updNote"></span>
-  </footer>
+  <div class="foot-narrow"><span class="ver-n"></span></div>
+  </div></main>
 </div>
 
 <script>
@@ -419,8 +423,11 @@ const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = se
 const TOKEN = document.querySelector('meta[name="o3in-token"]').content;
 async function api(path, body) {
   const headers = {"X-O3in-Token": TOKEN};
-  const r = await fetch(path, body ? {method:"POST", headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body)}
-                                   : {headers, cache:"no-store"});
+  let r;
+  try {
+    r = await fetch(path, body ? {method:"POST", headers:{...headers, "Content-Type":"application/json"}, body:JSON.stringify(body)}
+                               : {headers, cache:"no-store"});
+  } catch { throw Object.assign(new Error("O3in isn't responding. If this keeps happening, close O3in and open it again."), { reason: "offline" }); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { reason: j.reason, detail: j.detail, info: j });
   return j;
@@ -429,8 +436,9 @@ async function api(path, body) {
 /* ---------- tabs ---------- */
 document.querySelectorAll("[role=tab]").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("[role=tab]").forEach(x => x.setAttribute("aria-selected", x === b));
-  for (const t of ["get","queue","signin"]) $("#tab-"+t).hidden = t !== b.dataset.tab;
+  for (const t of ["get","frame","queue","signin"]) $("#tab-"+t).hidden = t !== b.dataset.tab;
   if (b.dataset.tab === "signin") loadSignins();
+  if (b.dataset.tab === "frame") renderFrameTab();
 }));
 const showTab = t => document.querySelector(`[data-tab=${t}]`).click();
 
@@ -439,18 +447,24 @@ const showTab = t => document.querySelector(`[data-tab=${t}]`).click();
 // ⌘↩ starts the download, Esc clears the links.
 const MAC = document.documentElement.dataset.os === "mac";
 const MOD = MAC ? "⌘" : "Ctrl+";
-document.querySelectorAll("[role=tab]").forEach((b, i) => b.title = `${b.textContent.trim()} (${MOD}${i + 1})`);
+const TABS = () => [...document.querySelectorAll("[role=tab]")].filter(b => !b.hidden);
+const titleTabs = () => TABS().forEach((b, i) => b.title = `${b.dataset.name} (${MOD}${i + 1})`);
+titleTabs();
 document.addEventListener("keydown", e => {
   const mod = MAC ? e.metaKey : e.ctrlKey;
-  if (mod && !e.shiftKey && !e.altKey && ["1","2","3"].includes(e.key)) {
-    e.preventDefault(); showTab(["get","queue","signin"][+e.key - 1]); if (e.key === "1") ta.focus(); return; }
+  const tab = TABS()[+e.key - 1];
+  if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && tab) {
+    e.preventDefault(); tab.click(); if (tab.dataset.tab === "get") ta.focus(); return; }
   if (mod && e.key.toLowerCase() === "l") { e.preventDefault(); showTab("get"); ta.focus(); ta.select(); return; }
-  if (mod && e.key === "Enter") { const b = $("#dl"); if (b && !b.disabled && !$("#tab-get").hidden) { e.preventDefault(); b.click(); } return; }
+  if (mod && e.key === "Enter") { const b = !$("#tab-frame").hidden ? $("#fgo") : !$("#tab-get").hidden ? $("#dl") : null;
+    if (b && !b.disabled) { e.preventDefault(); b.click(); } return; }
   if (e.key === "Escape" && document.activeElement === ta && ta.value) { ta.value = ""; grow(); check(); }
 });
 
 /* ---------- state ---------- */
-const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, pick: null, loading: false, error: null, seq: 0, signin: null, sMsg: null };
+const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, pick: null, loading: false, error: null, seq: 0, signin: null, sMsg: null,
+  frames: new Set(),  // shapes to auto-frame saved videos into (kept while O3in is open)
+  fit: "follow", sound: "keep", captions: false, quality: "high", capLang: "", capLetters: "native" };  // how to frame them
 
 /* ---------- input ---------- */
 const ta = $("#links");
@@ -538,7 +552,16 @@ function modeCopy(m, c) {
     complete_post: ["Complete post", "Everything, plus caption and details"],
   })[m];
 }
-const modeButton = (m, t, sub) => `<button class="mode" type="button" data-mode="${m}" aria-pressed="${S.mode===m}"><b>${esc(t)}</b><small>${esc(sub)}</small></button>`;
+const TICK = `<svg class="tick" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+const modeButton = (m, t, sub) => `<button class="choice" type="button" role="radio" data-mode="${m}" aria-checked="${S.mode===m}"><span class="grow"><b>${esc(t)}</b><small>${esc(sub)}</small></span>${TICK}</button>`;
+// The everyday choices first; the rest behind "More choices" (open when one of them is chosen).
+const EVERYDAY = ["original", "custom", "balanced", "data_saver", "audio_only"];
+function choicesHtml(list, copy, label, after = {}) {
+  const main = list.length <= 5 ? list : list.filter(m => EVERYDAY.includes(m)), extra = list.filter(m => !main.includes(m));
+  return `<p class="label" id="wts">${esc(label)}</p><div class="group" role="radiogroup" aria-labelledby="wts">${main.map(m => modeButton(m, ...copy(m)) + (after[m] || "")).join("")}
+    ${extra.length ? `<details class="more-choices" id="morechoices"${extra.includes(S.mode) ? " open" : ""}><summary class="row disc">${CHEVRON}<span class="grow">More choices</span></summary>
+      ${extra.map(m => modeButton(m, ...copy(m))).join("")}</details>` : ""}`;
+}
 function actionLabel(c) {
   const n = picking() ? S.pick.size : c.item_count;
   if (picking() && !["audio_only","video_only","images_only","complete_post"].includes(S.mode)) return `Download ${n} item${n === 1 ? "" : "s"}`;
@@ -561,7 +584,12 @@ document.addEventListener("click", async e => {
 // The person's own folder, shown next to every Download button. Files go straight into it
 // unless they ask for folders by site and account.
 let SET = null, setErr = "";
-async function loadSettings() { try { SET = await api("/api/settings"); } catch {} renderSaveTo(); }
+async function loadSettings() {
+  try { SET = await api("/api/settings"); } catch {}
+  renderSaveTo();
+  document.querySelector('[data-tab="frame"]').hidden = !SET?.can_frame; titleTabs();
+  $("#pickvid").hidden = !SET?.can_frame;
+}
 function saveToHtml() {
   if (!SET) return `<span class="k">Save to</span> <span class="sub">…</span>`;
   return `<span class="k">Save to</span>
@@ -635,12 +663,11 @@ async function loadSignins() {
   await loadSigninState();
   const st = S.signin; if (!st) return;
   $("#signins").innerHTML = st.platforms.map(p => `<div class="srow" data-p="${esc(p.id)}">
-    <div><b>${esc(p.name)}</b> <span class="sub">· ${p.browser ? `<span class="ok">Using your sign-in from ${esc(p.browser_name)}</span>` : "Not signed in (public posts only)"}</span></div>
+    <div><b>${esc(p.name)}</b> <a class="open" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ↗</a><div class="sub">${p.browser ? `<span class="ok">● Using your sign-in from ${esc(p.browser_name)}</span>` : "Not signed in · public posts only"}</div></div>
     <div class="act">
       ${st.browsers.length ? `<select aria-label="Browser for ${esc(p.name)}">${st.browsers.map(b => `<option value="${esc(b.id)}"${b.id === (p.browser || st.default?.id) ? " selected" : ""}>${esc(b.name)}${b.id === st.default?.id ? " (default)" : ""}</option>`).join("")}</select>` : ""}
       <button class="btn" type="button" data-on ${st.browsers.length ? "" : "disabled"}>${p.browser ? "Check again" : "Use sign-in"}</button>
       ${p.browser ? `<button class="btn-q" type="button" data-off>Turn off</button>` : ""}
-      <a class="btn-q" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Open ${esc(p.name)} ↗</a>
     </div>
     ${SMSG[p.id] ? `<div class="msg ${SMSG[p.id].ok ? "note-ok" : "note-warn"}">${esc(SMSG[p.id].text)}${fixButton(SMSG[p.id].fix)}</div>` : ""}
   </div>`).join("");
@@ -657,11 +684,151 @@ async function loadSignins() {
 }
 
 /* ---------- render ---------- */
+/* ---------- auto framing ---------- */
+const framesOn = () => SET?.can_frame ? (SET.frames || []).map(f => f.id).filter(id => S.frames.has(id)) : [];
+const frameOpts = () => ({ fit: S.fit, sound: S.sound, captions: S.captions && !!SET?.can_caption, quality: S.quality,
+  caption_language: S.capLang, caption_letters: S.capLetters });
+// Captions in other languages use whisper's bigger model, downloaded the first time it's needed.
+const capLangNote = () => S.capLetters === "english" || S.capLang === "en" || SET.caption_turbo_ready ? ""
+  : `${S.capLang ? "This language" : "A language other than English"} needs a bigger speech model the first time (${SET.caption_turbo_mb} MB).`;
+function frameOptsHtml() {
+  const row = (k, label, items) => `<label class="field"><span>${esc(label)}</span><select data-fopt="${k}">${items.map(i =>
+    `<option value="${esc(i.id)}"${S[k] === i.id ? " selected" : ""}>${esc(i.label)}</option>`).join("")}</select></label>`;
+  const capNote = !SET.can_caption ? esc(SET.caption_missing || "Captions aren't available here.")
+    : SET.caption_model_ready ? "Written into the picture on this computer with whisper.cpp, in time with the voice. No extra files."
+    : `Written on this computer with whisper.cpp. The first time, it downloads its speech model (${SET.caption_model_mb} MB).`;
+  return `<div class="frame-opts" ${S.frames.size ? "" : "hidden"}>
+    ${row("fit", "Framing", SET.fits || [])}${row("quality", "Quality", SET.qualities || [])}${row("sound", "Sound", SET.sounds || [])}
+    <div class="field"><span id="capk">Captions<small>${capNote}</small></span>
+      <button class="switch" type="button" role="switch" data-fcap aria-label="Captions" aria-checked="${S.captions && SET.can_caption}" ${SET.can_caption ? "" : "disabled"}></button></div>
+    <div class="cap-opts" ${S.captions && SET.can_caption ? "" : "hidden"}>
+      ${row("capLang", "Language", SET.caption_languages || [])}${row("capLetters", "Written as", SET.caption_letters || [])}
+      <p class="sub cap-note" ${capLangNote() ? "" : "hidden"}>${esc(capLangNote())}</p></div></div>`;
+}
+const FRAME_NOTE = () => !S.frames.size ? "Choose one or more shapes. Each one is a new copy."
+  : (S.fit === "blur" ? "New copies showing the whole picture over a blurred copy of it" : "New copies that follow the person or action")
+    + (S.captions && SET?.can_caption ? ", with captions" : "") + ". They are re-encoded; the original is kept as it is.";
+function framesRow() {
+  if (!SET?.can_frame) return "";
+  const icon = id => { const [w, h] = id.split(":").map(Number), k = 14 / Math.max(w, h);
+    return `<span class="shape" style="width:${Math.round(w*k)}px;height:${Math.round(h*k)}px"></span>`; };
+  return `<div class="group social"><div class="pad"><div class="frame-grid">${SET.frames.map(f =>
+    `<button class="chip frame" type="button" data-frame="${esc(f.id)}" aria-pressed="${S.frames.has(f.id)}">${icon(f.id)}<b>${esc(f.id)}</b><small>${esc(f.label)}</small></button>`).join("")}</div>
+    <p class="sub frame-note">${esc(FRAME_NOTE())}</p></div>${frameOptsHtml()}</div>`;
+}
+function wireFrames(root, after) {
+  const note = () => {
+    const n = root.querySelector(".frame-note"); if (n) n.textContent = FRAME_NOTE();
+    const o = root.querySelector(".frame-opts"); if (o) o.hidden = !S.frames.size;
+  };
+  root.querySelectorAll("[data-frame]").forEach(b => b.onclick = () => {
+    const id = b.dataset.frame; S.frames.has(id) ? S.frames.delete(id) : S.frames.add(id);
+    b.setAttribute("aria-pressed", S.frames.has(id));
+    note(); if (after) after();
+  });
+  const capNote = () => { const n = root.querySelector(".cap-note"); if (n) { n.textContent = capLangNote(); n.hidden = !n.textContent; } };
+  root.querySelectorAll("select[data-fopt]").forEach(sel => sel.onchange = () => { S[sel.dataset.fopt] = sel.value; capNote(); note(); if (after) after(); });
+  root.querySelectorAll("[data-fcap]").forEach(b => b.onclick = () => {
+    S.captions = !S.captions; b.setAttribute("aria-checked", S.captions);
+    const o = root.querySelector(".cap-opts"); if (o) o.hidden = !S.captions;
+    note(); if (after) after();
+  });
+}
+/* ---------- the Frame tab ---------- */
+// Its own links and settings: each video is saved as it is, then framed into the chosen shapes.
+const F = { links: [], msg: "" }, fta = $("#flinks");
+function fgrow() { fta.style.height = "auto"; fta.style.height = Math.min(fta.scrollHeight, 180) + "px"; }
+const fcheck = debounce(async () => {
+  const text = fta.value.trim();
+  F.links = text ? (await api("/api/check", { text })).links : []; F.msg = "";
+  const ok = F.links.filter(l => l.ok).length, bad = F.links.length - ok;
+  $("#fhint").innerHTML = !F.links.length ? "One link per line."
+    : `${ok} link${ok === 1 ? "" : "s"} ready` + (bad ? ` · <span class="err">${bad} can't be used</span>` : "");
+  renderFrameAction();
+}, 220);
+fta.addEventListener("input", () => { fgrow(); fcheck(); });
+fta.addEventListener("paste", () => setTimeout(() => { fgrow(); fcheck(); }, 0));
+$("#fpaste").addEventListener("click", async () => {
+  try { const t = await navigator.clipboard.readText(); if (t) { fta.value = fta.value.trim() ? fta.value.trim()+"\n"+t : t; fgrow(); fcheck(); } }
+  catch { fta.focus(); $("#fhint").textContent = MAC ? "Press ⌘V to paste." : "Press Ctrl+V to paste."; }
+});
+const fdrop = $("#fdrop");
+fdrop.addEventListener("dragover", e => { e.preventDefault(); fdrop.classList.add("over"); });
+fdrop.addEventListener("dragleave", () => fdrop.classList.remove("over"));
+fdrop.addEventListener("drop", e => { e.preventDefault(); fdrop.classList.remove("over");
+  const file = [...(e.dataTransfer.files || [])][0];
+  if (file) return sendVideo(file);
+  const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+  if (t) { fta.value = fta.value.trim() ? fta.value.trim()+"\n"+t : t; fgrow(); fcheck(); } });
+
+function renderFrameTab() {
+  if (!SET?.can_frame) { $("#fstage").innerHTML = ""; return; }
+  if (!S.frames.size) S.frames.add("9:16");
+  $("#fstage").innerHTML = `<p class="label">Shapes and settings</p>${framesRow()}
+    <div class="action"><div class="saveto" data-saveto>${saveToHtml()}</div><div class="summary" id="fsum"></div></div>`;
+  wireFrames($("#fstage"), renderFrameAction);
+  renderFrameAction();
+}
+function renderFrameAction() {
+  const el = $("#fsum"); if (!el) return;
+  const ok = F.links.filter(l => l.ok), shapes = framesOn();
+  const what = !shapes.length ? "<b>Choose at least one shape.</b>"
+    : `<b>${esc(shapes.join(", "))}</b> <span class="sub">· ${esc((SET.qualities || []).find(q => q.id === S.quality)?.label || "")}${frameOpts().captions ? " · with captions" : ""}</span>`;
+  const note = F.msg ? `<span class="err">${esc(F.msg)}</span>`
+    : ok.length ? `${ok.length === 1 ? "The video is" : `${ok.length} videos are`} downloaded${S.quality === "best" ? " in the best quality" : S.quality === "small" ? " at up to 720p" : " at up to 1080p"} and framed. Only the framed versions are saved.`
+    : "Paste a link above, or drop or choose your own video. Only the framed versions are saved.";
+  el.innerHTML = `<div class="what"><div>${what}</div><div class="note">${note}</div></div>
+    <button class="primary" id="fgo" type="button" title="${MOD}${MAC ? "↩" : "Enter"}" aria-keyshortcuts="${MAC ? "Meta" : "Control"}+Enter" ${ok.length && shapes.length ? "" : "disabled"}>${ok.length > 1 ? `Download and frame ${ok.length}` : "Download and frame"}</button>`;
+  $("#fgo").onclick = async () => {
+    const b = $("#fgo"); b.disabled = true; b.textContent = "Adding…";
+    try {
+      await api("/api/download", { urls: ok.map(l => l.url), prefs: SET.frame_sources?.[S.quality] || { mode: "original" }, frames: framesOn(), frame_options: frameOpts(), only_framed: true });
+      fta.value = ""; fgrow(); F.links = []; $("#fhint").textContent = "One link per line."; showTab("queue"); poll(true);
+    } catch (e) { F.msg = e.message; renderFrameAction(); }
+  };
+}
+// Your own video: in the O3in window the system's file picker gives its place, and the framed
+// versions go next to it. In a browser (or when a file is dropped) the video is sent to O3in on
+// this computer, framed in a private temporary folder, and only the framed versions are saved,
+// in your download folder.
+$("#pickvid").addEventListener("click", async () => {
+  if (!framesOn().length) { F.msg = "Choose at least one shape."; return renderFrameAction(); }
+  if (!SET?.can_pick_video) return $("#vidfile").click();
+  const b = $("#pickvid");
+  b.disabled = true; b.textContent = "Choosing…";
+  try {
+    const r = await api("/api/frame-file", { frames: framesOn(), frame_options: frameOpts() });
+    if (r.picked) { showTab("queue"); poll(true); }
+  } catch (e) { F.msg = e.message; renderFrameAction(); }
+  b.disabled = false; b.textContent = "Choose a video file…";
+});
+$("#vidfile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) sendVideo(f); });
+function sendVideo(file) {
+  if (!framesOn().length) { F.msg = "Choose at least one shape."; return renderFrameAction(); }
+  if (!/\.(mp4|mov|mkv|webm|m4v)$/i.test(file.name)) { F.msg = "Choose a video file (.mp4, .mov, .mkv, .webm or .m4v)."; return renderFrameAction(); }
+  const b = $("#pickvid"), hint = $("#fhint");
+  b.disabled = true; F.msg = ""; renderFrameAction();
+  const x = new XMLHttpRequest();  // fetch can't report how much has been sent
+  x.open("POST", "/api/frame-upload");
+  x.setRequestHeader("X-O3in-Token", TOKEN);
+  x.setRequestHeader("Content-Type", "application/octet-stream");
+  x.setRequestHeader("X-O3in-Name", encodeURIComponent(file.name));
+  x.setRequestHeader("X-O3in-Options", encodeURIComponent(JSON.stringify({ frames: framesOn(), frame_options: frameOpts() })));
+  x.upload.onprogress = e => { if (e.lengthComputable) hint.textContent = `Sending “${file.name}” to O3in… ${Math.floor(100 * e.loaded / e.total)}%`; };
+  const done = msg => { b.disabled = false; hint.textContent = "One link per line."; if (msg) { F.msg = msg; renderFrameAction(); } };
+  x.onload = () => {
+    let j = {}; try { j = JSON.parse(x.responseText); } catch {}
+    if (x.status === 200) { done(); showTab("queue"); poll(true); } else done(j.error || "O3in couldn't take that video.");
+  };
+  x.onerror = () => done("The video couldn't be sent to O3in. Try again.");
+  x.send(file);
+}
+
 function render() {
   const st = $("#stage"), ok = S.links.filter(l => l.ok);
   if (ok.length > 1) return renderBatch(ok);
   if (!S.url) { st.innerHTML = ""; return; }
-  if (S.loading) { st.innerHTML = `<div class="card"><div class="skel"><i style="aspect-ratio:16/9"></i><div><i style="height:14px;width:30%"></i><i style="height:18px;width:85%;margin-top:12px"></i><i style="height:14px;width:45%;margin-top:10px"></i><p class="sub" style="margin-top:16px">Reading the post and its available formats…</p></div></div></div>`; return; }
+  if (S.loading) { st.innerHTML = `<div class="group" style="margin-top:14px"><div class="skel"><i style="aspect-ratio:16/9"></i><div><i style="height:14px;width:30%"></i><i style="height:18px;width:85%;margin-top:12px"></i><i style="height:14px;width:45%;margin-top:10px"></i><p class="sub" style="margin-top:16px">Reading the post and its available formats…</p></div></div></div>`; return; }
   if (S.error) {
     const E = S.error;
     const title = ({ login_required: `Sign in to ${E.platform_name || "the site"} to open this`, not_public: "Not visible without signing in",
@@ -670,7 +837,7 @@ function render() {
       missing_tool: "A required tool is missing" })[E.reason] || "Couldn't read this link";
     const help = E.reason === "rate_limited" ? "This usually clears up by itself after a few minutes." : "";
     const retry = ["rate_limited","unsupported","missing_tool","error"].includes(E.reason);
-    st.innerHTML = `<div class="card"><div class="section" style="border:0">
+    st.innerHTML = `<div class="group" style="margin-top:14px"><div class="pad">
       <div class="alert"><b>${esc(title)}</b><br>${esc(E.message)}</div>${fixButton(E.fix)}
       ${help ? `<p class="sub" style="margin:10px 0 0">${esc(help)}</p>` : ""}
       ${E.can_sign_in ? signinPanel(E) : ""}
@@ -692,7 +859,7 @@ function render() {
   if (c.kind === "carousel" || c.kind === "mixed") tags.push([`${c.item_count} items`, false]);
   if (c.has_subtitles) tags.push([`Subtitles · ${c.subtitle_langs.length}`, false]);
 
-  let h = `<div class="card">
+  let h = `<div class="group" style="margin-top:14px">
     <div class="post">
       <div class="media ${shape(ar)}${thumb ? "" : " nothumb"}" style="--ar:${ar || 16/9}"${ar ? ' data-known="1"' : ""}>${thumb ? `<img src="${esc(thumb)}" alt="" referrerpolicy="no-referrer" onload="fitThumb(this)" onerror="this.parentElement.classList.add('nothumb');this.remove()">` : ""}${p.duration ? `<span class="dur">${dur(p.duration)}</span>` : ""}</div>
       <div class="meta">
@@ -706,40 +873,41 @@ function render() {
   // gallery for multi-item posts
   if (p.items.length > 1 || (!c.has_video && c.has_images)) {
     const multi = p.items.length > 1, on = i => !S.pick || S.pick.has(i.index);
-    h += `<div class="section">${multi ? `<div class="pickbar"><p class="label" id="pickn">${pickLabel()}</p>
+    h += `<div class="pad" style="padding-top:2px">${multi ? `<div class="pickbar"><span class="sub" id="pickn">${pickLabel()}</span>
         <div class="btns"><button class="btn" type="button" data-pick="all">Select all</button><button class="btn" type="button" data-pick="none">Select none</button></div></div>`
-      : `<p class="label">Image</p>`}<div class="gallery${multi ? " pickable" : ""}" id="gal">${p.items.map(i => {
+      : ""}<div class="gallery${multi ? " pickable" : ""}" id="gal">${p.items.map(i => {
       const src = i.image_url || (i.kind !== "video" ? null : thumb);
       const r = ratio(i.width, i.height), what = `${i.index+1} · ${i.kind}${i.width ? ` · ${i.width}×${i.height}` : ""}`;
       return `<figure data-i="${i.index}" title="${esc(what)}" style="--ar:${r || 1}"${r ? ' data-known="1"' : ""}${multi ? ` role="checkbox" tabindex="0" aria-label="${esc(`Item ${what}`)}" aria-checked="${on(i)}"${on(i) ? "" : ' class="off"'}` : ""}>${src ? `<img src="${esc(src)}" alt="" referrerpolicy="no-referrer" loading="lazy" onload="fitThumb(this)" onerror="this.remove()">` : ""}<figcaption>${i.kind === "video" ? "▶ " : ""}${i.index+1}</figcaption></figure>`; }).join("")}</div></div>`;
   }
 
-  // modes: only what this post can actually do
-  h += `<div class="section"><p class="label">What to save</p><div class="modes">${c.modes.map(m => modeButton(m, ...modeCopy(m, c))).join("")}</div></div>`;
+  h += `</div>`;
 
-  // custom options built from real formats
+  // what to save: only what this post can actually do; "Choose quality" opens its menus in place
+  let custom = "";
   if (S.mode === "custom") {
-    const row = (k, key, vals, fmt) => vals.length < 2 ? "" : `<div class="opt"><div class="k">${k}</div><div class="chips">
-      <button class="chip" type="button" data-k="${key}" data-v="" aria-pressed="${!S.opt[key]}">${key === "container" ? "Auto" : "Best"}</button>
-      ${vals.map(v => `<button class="chip" type="button" data-k="${key}" data-v="${esc(v)}" aria-pressed="${String(S.opt[key]) === String(v)}">${esc(fmt(v))}</button>`).join("")}</div></div>`;
-    h += `<div class="section custom">${
+    const row = (k, key, vals, fmt) => vals.length < 2 ? "" : `<label class="field"><span>${k}</span><select data-k="${key}">
+      <option value="">${key === "container" ? "Automatic" : "Best available"}</option>
+      ${vals.map(v => `<option value="${esc(v)}"${String(S.opt[key]) === String(v) ? " selected" : ""}>${esc(fmt(v))}</option>`).join("")}</select></label>`;
+    custom = `<div class="custom">${
       row("Resolution", "height", c.heights, v => resShort(v) ? `${resShort(v)} (${v}p)` : v+"p") +
-      row("Dynamic range <span class=\"sub\">HDR</span>", "dr", c.dynamic_ranges, drName) +
+      row(`Dynamic range <span class="sub-k">HDR</span>`, "dr", c.dynamic_ranges, drName) +
       row("Frame rate", "fps", c.fps, v => v+" fps") +
       row("Video codec", "vcodec", c.vcodecs, codecName) +
-      row("Container <span class=\"sub\">file type</span>", "container", c.containers, v => "."+v)
+      row(`File type`, "container", c.containers, v => "."+v)
     }</div>`;
   }
+  h += choicesHtml(c.modes, m => modeCopy(m, c), "What to save", { custom }) + `</div>`;
 
-  h += `<div class="section">${formatsRow(p)}${captionRow(p)}</div>`;
+  const extras = formatsRow(p) + captionRow(p);
+  if (extras) h += `<p class="label">Details</p><div class="group">${extras}</div>`;
   h += `<div class="action"><div class="saveto" data-saveto>${saveToHtml()}</div><div class="summary" id="summary"></div></div>`;
-  h += `</div>`;
-  const wasOpen = { fmts: $("#fmts")?.open, caprow: $("#caprow")?.open };
+  const wasOpen = { fmts: $("#fmts")?.open, caprow: $("#caprow")?.open, morechoices: $("#morechoices")?.open };
   st.innerHTML = h;
   for (const [id, open] of Object.entries(wasOpen)) if (open && $("#"+id)) $("#"+id).open = true;
   wireCaption(p);
 
-  st.querySelectorAll(".mode").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; render(); reselect(); });
+  st.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; render(); reselect(); });
   if (p.items.length > 1) {
     const gal = $("#gal"), all = () => new Set(p.items.map(i => i.index));
     const set = pick => {
@@ -754,12 +922,12 @@ function render() {
     gal.onkeydown = e => { const f = e.target.closest("figure"); if (f && (e.key === " " || e.key === "Enter")) { e.preventDefault(); toggle(f); } };
     st.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => set(b.dataset.pick === "all" ? all() : new Set()));
   }
-  st.querySelectorAll(".chip[data-k]").forEach(b => b.onclick = () => {
-    const k = b.dataset.k, v = b.dataset.v; S.opt[k] = v === "" ? undefined : (["height","fps"].includes(k) ? +v : v); render(); reselect(); });
+  st.querySelectorAll("select[data-k]").forEach(sel => sel.onchange = () => {
+    const k = sel.dataset.k, v = sel.value; S.opt[k] = v === "" ? undefined : (["height","fps"].includes(k) ? +v : v); render(); reselect(); });
   renderSummary();
 }
 
-const CHEVRON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+const CHEVRON = `<svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 const isV = f => f.vcodec && f.vcodec !== "none", isA = f => f.acodec && f.acodec !== "none";
 function formatsRow(p) {
   const all = p.items.flatMap(i => i.formats), imgs = p.items.filter(i => i.kind === "image");
@@ -784,7 +952,7 @@ function formatsRow(p) {
     return out; }).join("");
   const meta = [all.filter(isV).length ? `${all.filter(isV).length} video` : "", all.filter(f => !isV(f) && isA(f)).length ? `${all.filter(f => !isV(f) && isA(f)).length} audio` : "",
                 imgs.length ? `${imgs.length} image${imgs.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
-  return `<details class="more" id="fmts"><summary>${CHEVRON}All formats<span class="meta">${meta}</span></summary><div class="body fscroll"><div>${body}</div></div></details>`;
+  return `<details class="more" id="fmts"><summary class="row disc">${CHEVRON}<span class="grow">All formats</span><span class="meta">${meta}</span></summary><div class="body fscroll"><div>${body}</div></div></details>`;
 }
 // yt-dlp's audio notes in plain words: "medium, DRC" -> "Volume-levelled"; language names stay.
 function audioDetails(f) {
@@ -797,7 +965,7 @@ function captionRow(p) {
   if (!p.description) return "";
   const long = p.description.length > 420 || p.description.split("\n").length > 6;
   const first = p.description.replace(/\s+/g, " ").trim();
-  return `<details class="more" id="caprow"><summary>${CHEVRON}Caption<span class="meta">${esc(first.slice(0, 90))}</span></summary><div class="body">
+  return `<details class="more" id="caprow"><summary class="row disc">${CHEVRON}<span class="grow">Caption</span><span class="meta">${esc(first.slice(0, 90))}</span></summary><div class="body">
     <p class="cap${long ? " clamp" : ""}" id="cap">${esc(p.description)}</p>
     <div class="capbar">${long ? `<button class="btn" type="button" id="capMore">Show more</button>` : ""}<button class="btn" type="button" id="capCopy">Copy</button></div></div></details>`;
 }
@@ -854,20 +1022,19 @@ function renderSummary() {
   if (S.mode === "complete_post") what += ` <span class="sub">+ caption and details</span>`;
   const est = sel.estimate_partial || !sel.estimated_bytes ? "" : `About ${size(sel.estimated_bytes)}`;
   el.innerHTML = `<div class="what"><div>${what || "Ready"}</div>${est ? `<div class="note">${esc(est)}</div>` : ""}</div>
-    <button class="primary" id="dl" type="button" title="${MOD}${MAC ? "↩" : "Enter"}">${esc(actionLabel(c))}</button>`;
+    <button class="primary" id="dl" type="button" title="${MOD}${MAC ? "↩" : "Enter"}" aria-keyshortcuts="${MAC ? "Meta" : "Control"}+Enter">${esc(actionLabel(c))}</button>`;
   $("#dl").onclick = () => startDownload([S.url], prefs());
 }
 
 function renderBatch(ok) {
-  $("#stage").innerHTML = `<div class="card">
-    <div class="section"><p class="label">What to save · applies to every link</p><div class="modes">${[["original","Best quality","The best each site offers"],["balanced","Balanced","Best up to 1080p"],
-      ["data_saver","Data saver","Smallest file, 360p or better"],["audio_only","Audio only","Not re-encoded"],["complete_post","Complete posts","Media, caption and details"]]
-      .map(([m, t, d]) => modeButton(m, t, d)).join("")}</div></div>
+  const BATCH = { original: ["Best quality", "The best each site offers"], balanced: ["Balanced", "Best up to 1080p"],
+    data_saver: ["Data saver", "Smallest file, 360p or better"], audio_only: ["Audio only", "Not re-encoded"], complete_post: ["Complete posts", "Media, caption and details"] };
+  if (!BATCH[S.mode]) S.mode = "original";
+  $("#stage").innerHTML = `${choicesHtml(Object.keys(BATCH), m => BATCH[m], "What to save · for every link")}</div>
     <div class="action"><div class="saveto" data-saveto>${saveToHtml()}</div>
     <div class="summary"><div class="what"><b>${ok.length} links</b><div class="note">${[...new Set(ok.map(l=>l.platform_name))].join(" · ")}</div></div>
-    <button class="primary" id="dl" type="button">${ok.length === 2 ? "Download both" : `Download all ${ok.length}`}</button></div></div></div>`;
-  if (!["original","balanced","data_saver","audio_only","complete_post"].includes(S.mode)) S.mode = "original";
-  $("#stage").querySelectorAll(".mode").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; renderBatch(ok); });
+    <button class="primary" id="dl" type="button">${ok.length === 2 ? "Download both" : `Download all ${ok.length}`}</button></div></div>`;
+  $("#stage").querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; renderBatch(ok); });
   $("#dl").onclick = () => startDownload(ok.map(l => l.url), { mode: S.mode });
 }
 
@@ -882,20 +1049,21 @@ async function startDownload(urls, p) {
 
 /* ---------- queue ---------- */
 const PNAME = {youtube:"YouTube",instagram:"Instagram",facebook:"Facebook",x:"X",pinterest:"Pinterest",reddit:"Reddit"};
-const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Downloading", done:"Saved", failed:"Failed", cancelled:"Cancelled" };
+const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Downloading", framing:"Framing", done:"Saved", failed:"Failed", cancelled:"Cancelled" };
 const REVEAL = navigator.platform.startsWith("Mac") ? "Show in Finder" : navigator.platform.startsWith("Win") ? "Show in Explorer" : "Show in folder";
 const MODE = { original:"Best quality", custom:"Custom quality", balanced:"Balanced", data_saver:"Data saver", video_only:"Video only", audio_only:"Audio only", images_only:"Images only", complete_post:"Complete post" };
 const left = s => s >= 3600 ? `${s/3600|0} h ${Math.round(s%3600/60)} min left` : s >= 60 ? `${Math.round(s/60)} min left` : `${Math.max(1, Math.round(s))} s left`;
 // Rows are updated in place, not rebuilt on every refresh, so progress bars glide forward and
 // the moving "working" bar keeps its rhythm instead of jumping back to the start each second.
 function jobParts(j) {
-  const live = j.status === "downloading" || j.status === "analysing";
+  const live = ["downloading", "analysing", "framing"].includes(j.status);
   const cls = j.status === "failed" ? "err" : j.status === "done" ? "ok" : live ? "live" : "";
-  const dl = j.status === "downloading";
-  const info = [PNAME[j.platform] || j.platform || "", MODE[j.mode] || j.mode,
-    dl && j.percent != null ? Math.floor(j.percent)+"%" : "", dl && j.speed ? size(j.speed)+"/s" : "",
+  const dl = j.status === "downloading", fr = j.status === "framing";
+  const shapes = (j.frames || []).length ? (j.local || j.only_framed ? "" : "+ ") + j.frames.join(", ") + (j.frame_opts?.captions ? " with captions" : "") : "";
+  const info = [fr && j.stage ? j.stage : "", j.local ? "On this computer" : PNAME[j.platform] || j.platform || "", j.local ? "" : MODE[j.mode] || j.mode, shapes,
+    (dl || fr) && j.percent != null ? Math.floor(j.percent)+"%" : "", dl && j.speed ? size(j.speed)+"/s" : "",
     dl && j.eta ? left(j.eta) : "", j.attempts > 1 && j.status !== "done" ? `try ${j.attempts}` : ""].filter(Boolean).join(" · ");
-  const bar = dl ? (j.percent != null ? "pct" : "ind") : j.status === "analysing" ? "ind" : "";
+  const bar = dl || fr ? (j.percent != null ? "pct" : "ind") : j.status === "analysing" ? "ind" : "";
   const saved = j.status === "done" && j.files.length;
   const shape = JSON.stringify([j.status, j.title, j.url, j.thumbnail, j.error, j.reason, j.notes, j.files, bar]);
   const html = `<div class="th">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</div>
@@ -911,7 +1079,7 @@ function jobParts(j) {
 function renderJobs(J) {
   const box = $("#jobs");
   if (!J.length) {  // saved downloads leave the queue: O3in keeps no history
-    if (!box.querySelector(".empty")) box.innerHTML = `<div class="empty"><b>Nothing in the queue</b>Paste a link on the Download tab to start.</div>`;
+    if (!box.querySelector(".empty")) box.innerHTML = `<div class="empty"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg><b>Nothing in the queue</b>Paste a link on the Download or Frame page to start.</div>`;
     return;
   }
   const old = new Map([...box.querySelectorAll(".job[data-id]")].map(el => [el.dataset.id, el]));
@@ -951,10 +1119,11 @@ async function poll(once) {
   try {
     const r = await api("/api/jobs"), J = r.jobs.slice().reverse();
     const active = J.filter(j => !["done","failed","cancelled"].includes(j.status)).length;
-    const working = J.filter(j => j.status === "downloading" || j.status === "analysing").length, waiting = active - working;
+    const working = J.filter(j => j.status === "downloading" || j.status === "analysing").length,
+      framing = J.filter(j => j.status === "framing").length, waiting = active - working - framing;
     $("#qcount").textContent = active || "";
     $("#pause").textContent = r.paused ? "Resume queue" : "Pause queue"; $("#pause").dataset.p = r.paused ? "1" : "";
-    $("#qsum").textContent = J.length ? [working ? `${working} downloading` : "", waiting ? `${waiting} waiting` : "",
+    $("#qsum").textContent = J.length ? [working ? `${working} downloading` : "", framing ? `${framing} framing` : "", waiting ? `${waiting} waiting` : "",
       J.some(j=>j.status==="done") ? `${J.filter(j=>j.status==="done").length} saved` : "", J.some(j=>j.status==="failed") ? `${J.filter(j=>j.status==="failed").length} failed` : "", r.paused ? "Paused" : ""].filter(Boolean).join(" · ") : "Nothing in the queue";
     renderJobs(J);
     pollTimer = setTimeout(poll, active ? 800 : 3000);
@@ -977,7 +1146,7 @@ async function updAction(action) { try { UPD = await api("/api/update", { action
 function renderUpdate() {
   const u = UPD, box = $("#upd"); if (!u) return;
   const avail = u.status === "available", hidden = avail && later() === u.latest;
-  $("#ver").textContent = `O3in ${u.current}`;
+  $("#ver").textContent = `O3in ${u.current}`; document.querySelector(".ver-n").textContent = `O3in ${u.current}`;
   const chk = $("#checkUpd");
   chk.textContent = avail ? `Update to ${u.latest}` : "Check for updates";
   chk.disabled = ["checking","downloading","installing","waiting","restarting"].includes(u.status);

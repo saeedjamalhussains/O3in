@@ -47,8 +47,24 @@ class StreamProps:
     channels: int | None = None
 
     def comparable(self) -> tuple:
-        return (self.codec, self.width, self.height, self.fps, self.pix_fmt,
+        return (self.codec, self.width, self.height, _rate(self.fps), self.pix_fmt,
                 self.color_transfer, self.color_primaries, self.sample_rate, self.channels)
+
+
+def _rate(fps: str | None) -> float | None:
+    """A frame rate as a number, to 2 decimals. ffprobe guesses the rate from the timestamps, and
+    WebM/MKV keep times in whole milliseconds, so the same 23.976 fps reads 24000/1001 in an MP4
+    and 26929/1123 in a WebM. As fractions they differ; as rates they are the same."""
+    try:
+        num, _, den = (fps or "").partition("/")
+        value = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return round(value, 1) if value else None
+
+
+def same_streams(before: list[StreamProps], after: list[StreamProps]) -> bool:
+    return [s.comparable() for s in before[:1]] == [s.comparable() for s in after[:1]]
 
 
 def probe(path: Path | str, timeout: int = 120) -> dict[str, list[StreamProps]]:
@@ -120,8 +136,7 @@ def merge_lossless(video: Path, audio: Path, out: Path, container: str, verify: 
         try:
             before_v, before_a = probe(video)["video"], probe(audio)["audio"]
             after = probe(tmp)
-            same_v = [s.comparable() for s in before_v[:1]] == [s.comparable() for s in after["video"][:1]]
-            same_a = [s.comparable() for s in before_a[:1]] == [s.comparable() for s in after["audio"][:1]]
+            same_v, same_a = same_streams(before_v, after["video"]), same_streams(before_a, after["audio"])
         except MergeError:
             same_v = same_a = True  # cannot verify; ffmpeg -c copy is already lossless
         if not (same_v and same_a):
@@ -129,6 +144,22 @@ def merge_lossless(video: Path, audio: Path, out: Path, container: str, verify: 
             raise MergeError("Merged output did not match source streams; kept them separate")
     tmp.replace(out)
     return out
+
+
+# The file type each sound codec plays from most widely (QuickTime, Music, phones, browsers).
+AUDIO_HOME = {"aac": "m4a", "alac": "m4a", "opus": "opus", "vorbis": "ogg", "flac": "flac", "mp3": "mp3"}
+
+
+def sound_of(path: Path | str) -> str | None:
+    """The codec of the file's first sound track: "" when it has none, None when it can't be told
+    (no ffprobe here, or the file can't be read)."""
+    if not ffprobe_path():
+        return None
+    try:
+        audio = probe(path)["audio"]
+    except MergeError:
+        return None
+    return (audio[0].codec or "unknown") if audio else ""
 
 
 _AUDIO_MUXERS = {"opus": "ogg", "ogg": "ogg", "m4a": "ipod", "mka": "matroska", "flac": "flac", "mp3": "mp3"}
@@ -151,7 +182,7 @@ def extract_audio_lossless(src: Path, out: Path, verify: bool = True) -> Path:
         raise MergeError(f"Couldn't copy the audio track out: {proc.stderr.strip()[:300]}")
     if verify and ffprobe_path():
         try:
-            same = [a.comparable() for a in probe(src)["audio"][:1]] == [a.comparable() for a in probe(tmp)["audio"][:1]]
+            same = same_streams(probe(src)["audio"], probe(tmp)["audio"])
         except MergeError:
             same = True
         if not same:

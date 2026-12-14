@@ -3,6 +3,7 @@ import java.util.Base64
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
     id("com.chaquo.python")
 }
 
@@ -55,14 +56,27 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    testOptions { unitTests.isReturnDefaultValues = true }
     packaging { resources { excludes += "/META-INF/**" } }
 }
 
-// O3in's Python package, without the desktop-only parts (window, web page, desktop updater).
+dependencies {
+    val compose = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(compose)
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+}
+
+// O3in's Python package, without the desktop-only parts (window, web page, desktop updater,
+// auto framing and captions).
 val pythonSrc = layout.buildDirectory.dir("python-src")
 val syncO3in by tasks.registering(Sync::class) {
     from(repo.resolve("o3in")) {
-        exclude("web/**", "app.py", "update.py", "cli.py", "**/__pycache__/**", "**/*.pyc")
+        exclude("web/**", "app.py", "update.py", "cli.py", "reframe.py", "captions.py", "**/__pycache__/**", "**/*.pyc")
         into("o3in")
     }
     into(pythonSrc)

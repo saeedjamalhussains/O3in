@@ -6,7 +6,7 @@ import copy
 from pathlib import Path
 
 from .. import runtime, merge, signin
-from ..quality import MediaFormat, from_ytdlp, joinable
+from ..quality import SILENT as SILENT_NOTE, MediaFormat, compatible_containers, from_ytdlp, joinable
 from .base import Adapter, AdapterError, BrowserFor, DownloadRequest, MediaItem, PostInfo, ProgressFn
 
 
@@ -76,6 +76,7 @@ def info_to_post(info: dict, url: str, platform: str) -> PostInfo:
 
 NO_REUSE = {"youtube"}
 ANON_KEY = "o3in_anonymous"  # set on posts analysed without the sign-in; downloads match it
+NO_SOUND = "This post has no sound: the site only offers it as a silent video."
 _NO_STREAMS = ("requested format is not available", "only images are available", "no video formats found")
 _SIGNIN_UNREADABLE = ("cookies database",)  # from _ydl when the browser's cookies can't be read
 # The platform rejected the signed-in request itself: YouTube's bot check when the borrowed browser
@@ -212,6 +213,26 @@ class YtDlpAdapter(Adapter):
                 result["path"] = ydl.prepare_filename(target)
         return Path(result["path"])
 
+    @staticmethod
+    def _join(v: Path, a: Path, dest: Path, stem: str, sel, chosen: bool) -> Path:
+        """Join picture and sound in the chosen container; if that fails, in any other container
+        that holds both as they are (unless the person picked the file type), so a video is only
+        ever left apart from its sound when no container can take them."""
+        tries = [sel.container] + ([] if chosen else
+                                   [c for c in compatible_containers(sel.video, sel.audio) if c != sel.container])
+        first = None
+        for c in tries:
+            try:
+                out = merge.merge_lossless(v, a, dest / f"{stem}.{c}", c)
+            except merge.MergeError as e:
+                first = first or e
+                continue
+            if c != sel.container:
+                sel.notes.append(f"Saved as .{c}: joining into .{sel.container} didn't work.")
+                sel.container = c
+            return out
+        raise first or merge.MergeError("couldn't join the picture and sound")
+
     def download(self, req: DownloadRequest, progress: ProgressFn | None = None) -> list[Path]:
         anon = bool(req.post.raw.get(ANON_KEY))
         try:
@@ -246,9 +267,8 @@ class YtDlpAdapter(Adapter):
             if sel.needs_merge:
                 v = self._fetch(req.post.url, req.post.platform, sel.video.id, tmpl, item_no, progress, info=info, anonymous=anon)
                 a = self._fetch(req.post.url, req.post.platform, sel.audio.id, tmpl, item_no, progress, info=info, anonymous=anon)
-                out = req.dest_dir / f"{stem}.{sel.container}"
                 try:
-                    merge.merge_lossless(v, a, out, sel.container)
+                    out = self._join(v, a, req.dest_dir, stem, sel, req.container_chosen)
                     v.unlink(missing_ok=True)
                     a.unlink(missing_ok=True)
                     saved.append(out)
@@ -278,9 +298,19 @@ class YtDlpAdapter(Adapter):
             else:
                 fmt = sel.video or sel.audio
                 p = self._fetch(req.post.url, req.post.platform, fmt.id, tmpl, item_no, progress, info=info, anonymous=anon)
+                sound = merge.sound_of(p) if fmt.has_video else None
                 if sel.video is None and fmt.has_video:
                     # Audio only, but the source only has combined files: copy the audio track out.
-                    out = req.dest_dir / f"{stem}.{sel.container or 'mka'}"
+                    if sound == "":
+                        p.unlink(missing_ok=True)
+                        raise AdapterError(NO_SOUND)
+                    # Sites rarely say which codec a combined file's sound is; now that it's here,
+                    # save it in the file type that codec plays from everywhere (AAC -> .m4a), not
+                    # in Matroska, which QuickTime and Music can't open.
+                    ext = sel.container
+                    if sound and (not ext or ext == "mka") and not req.container_chosen:
+                        ext = merge.AUDIO_HOME.get(sound, ext)
+                    out = req.dest_dir / f"{stem}.{ext or 'mka'}"
                     try:
                         merge.extract_audio_lossless(p, out)
                         p.unlink(missing_ok=True)
@@ -288,6 +318,8 @@ class YtDlpAdapter(Adapter):
                         continue
                     except merge.MergeError as e:
                         sel.notes.append(str(e))
+                elif sel.video is not None and sound == "" and not sel.video_only and SILENT_NOTE not in sel.notes:
+                    sel.notes.append(SILENT_NOTE)
                 final = req.dest_dir / f"{stem}{p.suffix}"
                 p.replace(final)
                 saved.append(final)

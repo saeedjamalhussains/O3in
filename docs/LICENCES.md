@@ -10,7 +10,11 @@ O3in uses this software from other people. Each part keeps its own licence:
 | [yt-dlp-ejs](https://github.com/yt-dlp/ejs) | Solves YouTube's JavaScript checks | Unlicense, MIT, ISC |
 | [Deno](https://deno.com) | Runs that JavaScript on your computer | MIT |
 | [gallery-dl](https://github.com/mikf/gallery-dl) | Gets photos, stories and posts | GPL-2.0 |
-| [FFmpeg](https://ffmpeg.org) | Joins video and sound without change | GPL |
+| [FFmpeg](https://ffmpeg.org) | Joins video and sound without change; makes the framed versions (x264) | GPL |
+| [NumPy](https://numpy.org) | Measures the pictures for auto framing | BSD-3-Clause |
+| [OpenCV](https://opencv.org) | Finds faces for auto framing | Apache-2.0 |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [pywhispercpp](https://github.com/absadiki/pywhispercpp) | Turns speech into captions, on your computer | MIT |
+| [Whisper speech model](https://github.com/openai/whisper) (downloaded on first use) | Recognises speech for captions | MIT |
 | [Python](https://www.python.org) | Runs O3in | PSF License |
 | [pywebview](https://pywebview.flowrl.com) | Shows the O3in window | BSD-3-Clause |
 | [Bottle](https://bottlepy.org), [proxy_tools](https://github.com/jtushman/proxy_tools) | Help the O3in window | MIT |
@@ -23,3 +27,4 @@ O3in uses this software from other people. Each part keeps its own licence:
 | [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) (Windows) | Shows web pages in the window | Microsoft WebView2 SDK licence |
 | [PyGObject](https://pygobject.gnome.org), [pycairo](https://github.com/pygobject/pycairo) (Linux) | Connect O3in to Linux | LGPL-2.1 |
 | [PyInstaller](https://pyinstaller.org) | Starts the app | GPL-2.0 with exception |
+| [Jetpack Compose, Material 3 and AndroidX Activity](https://developer.android.com/jetpack/androidx) (Android) | Draw the Android app's screens | Apache-2.0 |

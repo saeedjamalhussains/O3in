@@ -1,4 +1,5 @@
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -1343,3 +1344,413 @@ def test_android_joins_h264_with_aac_like_reddit_and_x(monkeypatch):
 def test_old_threads_sign_in_setting_is_dropped():
     from o3in.config import _migrate
     assert _migrate({"settings_version": 3, "signin": {"threads": "chrome", "x": "chrome"}})["signin"] == {"x": "chrome"}
+
+
+# ----------------------------------------------------------------- auto framing
+
+def _video(w, h, content=(0.0, 0.0, 1.0, 1.0)):
+    from o3in.reframe import Video
+    return Video(Path("v.mp4"), w, h, 10.0, 30.0, "aac", content)
+
+
+def test_framing_shapes_fit_the_picture_and_stay_at_most_1080():
+    from o3in import reframe
+    wide = _video(1920, 1080)
+    assert reframe.crop_size(wide, "9:16") == (606, 1080) and reframe.output_size(wide, "9:16") == (606, 1080)
+    assert reframe.crop_size(wide, "1:1") == (1080, 1080) and reframe.crop_size(wide, "4:5") == (864, 1080)
+    assert reframe.fits_already(wide, "16:9") and not reframe.fits_already(wide, "9:16")
+    tall_4k = _video(2160, 3840)
+    assert reframe.crop_size(tall_4k, "16:9") == (2160, 1214) and reframe.output_size(tall_4k, "16:9") == (1920, 1080)
+    # A 4:3 film inside black bars: the shapes are cut from the picture, not the bars, and even a
+    # 16:9 copy is worth making.
+    barred = _video(1280, 720, (0.125, 0.0, 0.875, 1.0))
+    assert reframe.crop_size(barred, "16:9") == (960, 540) and not reframe.fits_already(barred, "16:9")
+
+
+def test_framing_glides_after_a_moving_face_holds_still_for_a_still_one_and_restarts_at_cuts():
+    from o3in.reframe import Look, camera
+    v = _video(1920, 1080)
+    # Shot 1: a face walks from left to right. Shot 2 (a cut): a face sits still on the right.
+    looks = [Look(i / 5, faces=[(0.1 + i * 0.02, 0.3, 0.06, 0.1)], cut=i == 0) for i in range(30)]
+    looks += [Look(6 + i / 5, faces=[(0.8, 0.3, 0.06, 0.1)], cut=i == 0) for i in range(20)]
+    path = camera(looks, v, "9:16")
+    assert len(path) == 300 and path[0].t == 0 and path[180].t == 6.0  # 30 positions a second
+    walk, still = path[:180], path[180:]
+    xs = [s.x for s in walk]
+    assert all(b >= a for a, b in zip(xs, xs[1:])) and xs[-1] - xs[0] > 500  # glides with the walk, never back
+    steps = [b - a for a, b in zip(xs, xs[1:])]
+    assert max(steps) < 20 and steps[0] <= 2                                  # smoothly, starting gently
+    assert len({(s.x, s.y, s.w, s.h) for s in still}) == 1                    # holds still
+    face_x = (0.8 + 0.03) * 1920
+    assert still[0].x <= face_x <= still[0].x + still[0].w                    # with the face in the picture
+    assert all(0 <= s.x <= 1920 - s.w and s.w % 2 == 0 for s in path)  # whole pixels, inside the picture
+
+
+def test_framing_zooms_in_on_a_small_face_only_as_far_as_stays_sharp():
+    from o3in.reframe import Look, camera, max_zoom
+    looks = [Look(i / 5, faces=[(0.48, 0.3, 0.03, 0.05)], cut=i == 0) for i in range(20)]  # a far-away face
+    big = _video(3840, 2160)
+    zoomed = camera(looks, big, "9:16")[-1]
+    # 1214x2160 shown at 1080x1920: zoom until the window is 80% of the output, still 9:16.
+    assert round(max_zoom(big, "9:16"), 2) == 1.41 and (zoomed.w, zoomed.h) == (864, 1538)
+    hd = _video(1920, 1080)
+    assert camera(looks, hd, "9:16")[-1].h == 864  # 1080 / 1.25: the output (606x1080) is never blown up more
+    near = [Look(i / 5, faces=[(0.4, 0.2, 0.15, 0.3)], cut=i == 0) for i in range(20)]
+    assert camera(near, hd, "9:16")[-1].h == 1080  # a close face: no zoom
+
+
+def test_framing_keeps_a_face_seen_only_once_out():
+    from o3in.reframe import Look, _keep_steady_faces
+    looks = [Look(i / 5, faces=[(0.5, 0.3, 0.1, 0.1)] if i in (3, 4, 5) else [], cut=i == 0) for i in range(10)]
+    looks[8].faces = [(0.05, 0.8, 0.05, 0.05)]  # a pattern mistaken for a face, once
+    _keep_steady_faces(looks)
+    assert [bool(lk.faces) for lk in looks] == [False, False, False, True, True, True, False, False, False, False]
+
+
+def test_framing_moves_are_written_for_ffmpeg():
+    from o3in.reframe import Shot, _commands
+    text = _commands([Shot(0.0, 0, 0, 606, 1080), Shot(0.033, 0, 0, 606, 1080), Shot(0.067, 4, 0, 606, 1080),
+                      Shot(0.1, 4, 2, 540, 960)])
+    assert text.splitlines() == ["0.000 crop w 606, crop h 1080, crop x 0, crop y 0;",  # everything at first
+                                 "0.067 crop x 4;",                                      # then only what changes
+                                 "0.100 crop w 540, crop h 960, crop y 2;"]
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_framing_a_real_video_follows_the_moving_subject(tmp_path):
+    import subprocess
+    from o3in import reframe
+    if reframe.missing():
+        pytest.skip(reframe.missing())
+    src = tmp_path / "box.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x223344:s=640x360:d=4:r=25",
+                    "-f", "lavfi", "-i", "color=c=white:s=60x60:d=4:r=25", "-f", "lavfi", "-i", "sine=f=440:d=4",
+                    "-filter_complex", "[0][1]overlay=x='40+t*120':y=150,format=yuv420p[v]", "-map", "[v]", "-map", "2",
+                    "-c:v", "libx264", "-c:a", "aac", "-shortest", str(src)], check=True)
+    v = reframe.probe(src)
+    looks = reframe.look(v)
+    path = reframe.camera(looks, v, "9:16")
+    assert path[-1].x > path[0].x + 200  # the window moved right with the box
+    seen = []
+    made, notes = reframe.reframe(src, ["9:16", "16:9"], progress=seen.append)
+    assert [m.name for m in made] == ["box (9x16).mp4"] and "already 16:9" in notes[-1]
+    out = reframe.probe(made[0])
+    assert (out.width, out.height, out.audio) == (202, 360, "aac") and seen == sorted(seen) and src.exists()
+
+
+def test_queue_frames_saved_videos_and_files_on_this_computer(tmp_path, monkeypatch):
+    from o3in import queue as q, reframe
+    from o3in.engine import DownloadResult
+    saved = tmp_path / "clip.mp4"
+    saved.write_bytes(b"v")
+    calls = []
+
+    def fake_reframe(path, frames, progress=None, stage=None, **opts):
+        stage("Listening for captions")
+        calls.append((Path(path).name, frames, opts))
+        progress(0.5)
+        return [Path(path).with_name("clip (9x16).mp4")], ["a note"]
+    monkeypatch.setattr(reframe, "reframe", fake_reframe)
+    monkeypatch.setattr(reframe, "missing", lambda: None)
+
+    class Eng:
+        config = type("C", (), {"download_dir": str(tmp_path), "retries": 0, "concurrency": 1})()
+        def analyse(self, url):
+            return type("P", (), {"title": "Clip", "id": "1", "platform": "x", "thumbnails": []})()
+        def download(self, post, prefs, progress, root=None):
+            return DownloadResult(post, files=[saved, tmp_path / "clip.jpg"], notes=[])
+    dq = q.DownloadQueue(Eng(), concurrency=1)
+    a = dq.add("https://x.com/a/status/1", frames=["9:16", "nonsense"], frame_opts={"sound": "clean", "fit": "?"})
+    b = dq.add_file(str(saved), ["1:1"], {"fit": "blur", "captions": 1})
+    dq.wait()
+    assert a.status == "done" and a.frames == ["9:16"] and a.files[-1].endswith("clip (9x16).mp4") and "a note" in a.notes
+    assert b.status == "done" and b.to_dict()["local"] and b.title == "clip.mp4" and b.stage is None  # cleared when done
+    assert calls == [("clip.mp4", ["9:16"], {"fit": "follow", "sound": "clean", "captions": False, "caption_language": "", "caption_letters": "native", "quality": "high"}),  # only videos
+                     ("clip.mp4", ["1:1"], {"fit": "blur", "sound": "keep", "captions": True, "caption_language": "", "caption_letters": "native", "quality": "high"})]
+
+    # A framing problem keeps the download and says why; for a file on this computer it fails the job.
+    monkeypatch.setattr(reframe, "reframe", lambda *a, **k: (_ for _ in ()).throw(reframe.ReframeError("no picture")))
+    c = dq.add("https://x.com/a/status/2", frames=["9:16"])
+    d = dq.add_file(str(saved), ["9:16"])
+    dq.wait()
+    assert c.status == "done" and any("no picture" in n for n in c.notes)
+    assert d.status == "failed" and d.error == "no picture"
+    dq.shutdown()
+
+
+
+def test_framing_sound_options_measure_then_change_loudness_steadily():
+    from o3in.reframe import _audio_args
+    v = _video(1920, 1080)
+    assert _audio_args(v, "keep", None) == ["-map", "0:a:0", "-c:a", "copy"]
+    m = {"input_i": "-20.1", "input_tp": "-3.0", "input_lra": "6.0", "input_thresh": "-30.5", "target_offset": "0.2"}
+    args = _audio_args(v, "clean", m)
+    af = args[args.index("-af") + 1]
+    assert af.startswith("highpass=f=70,afftdn=") and "loudnorm=I=-14" in af and "measured_I=-20.1" in af
+    assert "linear=true" in af and af.endswith("aresample=48000") and args[-3:] == ["aac", "-b:a", "192k"]
+    v.audio = None
+    assert _audio_args(v, "clean", m) == []
+
+
+def test_blurred_fill_keeps_the_whole_picture_at_its_own_size():
+    from o3in.reframe import _fill_graph, fill_size
+    assert fill_size(_video(1920, 1080), "9:16") == (1080, 1920)
+    barred = _video(1280, 720, (0.125, 0.0, 0.875, 1.0))  # a 960x720 picture inside bars
+    assert fill_size(barred, "9:16") == (960, 1706) and fill_size(barred, "16:9") == (1280, 720)
+    g = _fill_graph(barred, "9:16")
+    assert g.startswith("[0:v:0]crop=960:720:160:0,split") and "boxblur" in g and g.endswith("setsar=1[v]")
+
+
+def test_captions_are_short_phrases_that_light_up_word_by_word():
+    from o3in.captions import Word, ass, group, srt
+    said = "So this is how it works, you see. Then we wait and after a long pause it starts again"
+    words, t = [], 0.0
+    for w in said.split():
+        if w == "after":
+            t += 1.0  # a pause
+        words.append(Word(w, t, t + 0.25))
+        t += 0.3
+    caps = group(words)
+    texts = [c.text for c in caps]
+    assert texts[:3] == ["So this is how", "it works,", "you see."]                  # four words at most, comma, full stop
+    assert "Then we wait and" in texts and any(x.startswith("after") for x in texts)  # a pause starts a new one
+    assert all(len(c.words) <= 4 and a.end <= b.start for c, a, b in zip(caps, caps, caps[1:]))
+    assert srt(caps).startswith("1\n00:00:00,000 --> 00:00:01,200\nSo this is how\n\n2\n")
+    doc = ass(caps, 1080, 1920)
+    events = [l for l in doc.splitlines() if l.startswith("Dialogue:")]
+    assert len(events) == len(words) and "PlayResX: 1080" in doc
+    assert "{\\c&H00E5FF&}this{\\c&HFFFFFF&}" in events[1]  # the spoken word is lit
+    assert ass([group([Word("{bad}\\", 0, 1)])[0]], 100, 100).count("{bad}") == 0  # no styling from speech
+
+
+def test_the_android_engine_works_without_the_desktop_only_framing_files(tmp_path):
+    """The Android app leaves out reframe.py and captions.py (see android/app/build.gradle.kts)."""
+    import subprocess, sys
+    pkg = tmp_path / "o3in"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "o3in", pkg,
+                    ignore=shutil.ignore_patterns("web", "app.py", "update.py", "cli.py", "reframe.py", "captions.py",
+                                                  "__pycache__"))
+    code = ("import o3in.android, o3in.queue, sys; "
+            "assert 'o3in.reframe' not in sys.modules and 'o3in.captions' not in sys.modules; print('ok')")
+    out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True)
+    assert out.stdout.strip() == "ok", out.stderr[-800:]
+
+
+def test_captions_are_sized_to_each_shape_and_never_need_more_than_two_lines():
+    from o3in.captions import LETTER, MAX_CHARS, caption_layout
+    sizes = {}
+    for shape, (w, h) in {"9:16": (1080, 1920), "4:5": (1080, 1350), "1:1": (1080, 1080), "16:9": (1920, 1080)}.items():
+        size, below, side = caption_layout(w, h)
+        assert 2 * (w - 2 * side) >= LETTER * size * MAX_CHARS   # a whole caption fits on 2 lines
+        assert 0.03 * h < size < 0.08 * h                          # readable, not shouting
+        sizes[shape] = (size, below / h)
+    assert sizes["9:16"][1] > sizes["4:5"][1] > sizes["16:9"][1]   # above the apps' buttons only on tall videos
+    small, big = caption_layout(404, 720)[0], caption_layout(1080, 1920)[0]
+    assert abs(small / 404 - big / 1080) < 0.005                   # the same look at any resolution
+
+
+def test_audio_from_a_combined_file_is_saved_as_a_file_type_players_open():
+    from o3in import merge
+    assert merge.AUDIO_HOME["aac"] == "m4a" and merge.AUDIO_HOME["opus"] == "opus"
+    from o3in.quality import SILENT, MediaFormat, select
+    silent = [MediaFormat(id="v", ext="mp4", width=720, height=1280, vcodec="avc1", acodec="none")]
+    assert SILENT in select(silent).notes
+
+
+def test_framing_quality_sets_the_size_and_never_enlarges():
+    from o3in import reframe as R
+    assert R.options({})["quality"] == "high" and R.options({"quality": "best"})["quality"] == "best"
+    assert R.options({"quality": "huge"})["quality"] == "high"
+    v = R.Video(Path("x.mp4"), 3840, 2160, 30.0, 10.0, True)
+    assert R.output_size(v, "9:16", R.QUALITIES["high"][1]) == (1080, 1920)
+    assert R.output_size(v, "9:16", R.QUALITIES["small"][1]) == (720, 1280)
+    assert R.output_size(v, "9:16", R.QUALITIES["best"][1]) == (1214, 2160)   # the whole 4K crop, not made bigger
+    assert R.SOURCE["small"]["max_height"] == 720 and R.SOURCE["best"]["mode"] == "original"
+
+
+def test_captions_are_drawn_as_timed_pictures_when_ffmpeg_has_no_libass(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    from o3in.captions import Caption, Word, pictures
+    caps = [Caption([Word("Hello", 0.5, 0.9), Word("there", 1.0, 1.5)], 0.5, 1.5),
+            Caption([Word("again", 2.0, 2.6)], 2.0, 2.6)]
+    name = pictures(caps, 404, 720, tmp_path)
+    lines = (tmp_path / name).read_text().splitlines()
+    files = [l.split("'")[1] for l in lines if l.startswith("file")]
+    times = [float(l.split()[1]) for l in lines if l.startswith("duration")]
+    assert files[:4] == ["none.png", "cap00001.png", "cap00002.png", "none.png"]  # silent start, one per word, gap
+    assert abs(sum(times[:-1]) - 2.6) < 0.01                                       # in time with the speech
+    lit = Image.open(tmp_path / "cap00001.png")
+    assert lit.size == (404, 720) and lit.mode == "RGBA"
+    assert lit.getpixel((0, 0))[3] == 0                                            # see-through around the words
+    assert (255, 229, 0, 255) in {c for _, c in lit.getcolors(1 << 20)}                     # the spoken word is yellow
+
+
+def test_ffmpeg_gets_trusted_certificates_for_https_links():
+    from o3in import runtime
+    env = {}
+    runtime.use_certificates(env)
+    pytest.importorskip("certifi")
+    assert env["SSL_CERT_FILE"].endswith(".pem")
+    mine = {"SSL_CERT_FILE": "/my/own.pem"}
+    runtime.use_certificates(mine)
+    assert mine["SSL_CERT_FILE"] == "/my/own.pem"                                  # the person's own setting stays
+
+
+def test_a_join_is_not_refused_because_webm_writes_the_frame_rate_differently():
+    from o3in.merge import StreamProps, same_streams
+    mp4 = StreamProps("vp9", 1280, 720, "24000/1001", "yuv420p", "bt709", "bt709")
+    webm = StreamProps("vp9", 1280, 720, "26929/1123", "yuv420p", "bt709", "bt709")  # the same 23.976 fps
+    assert same_streams([mp4], [webm])
+    assert not same_streams([mp4], [StreamProps("vp9", 1280, 720, "50/1", "yuv420p", "bt709", "bt709")])
+    assert not same_streams([mp4], [StreamProps("vp9", 640, 360, "24000/1001", "yuv420p", "bt709", "bt709")])
+
+
+def test_frame_page_downloads_keep_only_the_framed_versions(tmp_path, monkeypatch):
+    from o3in import queue as q
+    from o3in.engine import DownloadResult
+    dest = tmp_path / "Downloads"
+    dest.mkdir()
+    (dest / "clip (9x16).mp4").write_bytes(b"older one")       # a name already taken
+
+    from o3in import reframe
+
+    def fake_reframe(path, shapes, progress=None, stage=None, **opts):
+        out = Path(path).with_name("clip (9x16).mp4")
+        out.write_bytes(b"framed")
+        return [out], []
+    monkeypatch.setattr(reframe, "reframe", fake_reframe)
+    monkeypatch.setattr(reframe, "missing", lambda: None)
+
+    class Eng:
+        config = type("C", (), {"download_dir": str(dest), "retries": 0, "concurrency": 1})()
+        def analyse(self, url):
+            return type("P", (), {"title": "Clip", "id": "1", "platform": "x", "thumbnails": []})()
+        def download(self, post, prefs, progress, root=None):
+            assert Path(root) != dest                             # not into the person's folder
+            (Path(root) / "x").mkdir()
+            f = Path(root) / "x" / "clip.mp4"; f.write_bytes(b"original")
+            return DownloadResult(post, files=[f], notes=[])
+    dq = q.DownloadQueue(Eng(), concurrency=1)
+    job = dq.add("https://x.com/a/status/1", frames=["9:16"], only_framed=True)
+    dq.wait()
+    assert job.status == "done", job.error
+    assert job.files == [str(dest / "x" / "clip (9x16).mp4")]   # only the framed one, in its usual subfolder
+    assert not (dest / "x" / "clip.mp4").exists() and not Path(job.files[0]).with_name("clip.mp4").exists()
+    assert (dest / "clip (9x16).mp4").read_bytes() == b"older one"
+
+
+def test_a_download_that_is_framed_is_one_bar_that_never_starts_again():
+    from o3in.queue import DOWNLOAD_SHARE, Job
+    j = Job(1, "u", Preferences(), frames=["9:16"])
+    j.status = "downloading"
+    j.step(0.0, DOWNLOAD_SHARE)
+    j.progress({"status": "downloading", "downloaded_bytes": 50, "total_bytes": 100})
+    half = j.to_dict()["percent"]
+    assert abs(half - DOWNLOAD_SHARE / 2) < 0.1
+    j.progress({"status": "downloading", "downloaded_bytes": 100, "total_bytes": 100})
+    j.status = "framing"
+    j.step(DOWNLOAD_SHARE, 100.0)
+    assert j.to_dict()["percent"] >= DOWNLOAD_SHARE - 0.1        # carries on, not back to 0
+    j.shown = 50
+    assert abs(j.to_dict()["percent"] - (DOWNLOAD_SHARE + (100 - DOWNLOAD_SHARE) / 2)) < 0.1
+    j.status = "done"
+    assert j.to_dict()["percent"] == 100.0
+
+
+def test_a_video_sent_from_the_page_is_framed_in_a_private_folder_and_only_the_copies_are_kept(tmp_path, monkeypatch):
+    import http.client, json as _json, threading
+    from urllib.parse import quote
+    from o3in import queue as q, reframe
+    from o3in.web import _Server, make_handler
+    dest = tmp_path / "Downloads"
+    dest.mkdir()
+    seen = {}
+
+    def fake_reframe(path, shapes, progress=None, stage=None, **opts):
+        seen.update(path=Path(path), data=Path(path).read_bytes(), opts=opts)
+        out = Path(path).with_name("My trip (9x16).mp4")
+        out.write_bytes(b"framed")
+        return [out], []
+    monkeypatch.setattr(reframe, "reframe", fake_reframe)
+    monkeypatch.setattr(reframe, "missing", lambda: None)
+    eng = type("E", (), {"config": type("C", (), {"download_dir": str(dest), "retries": 0, "concurrency": 1})()})()
+    dq = q.DownloadQueue(eng, concurrency=1)
+    srv = _Server(("127.0.0.1", 0), make_handler(eng, dq, set(), token="t"))
+    port = srv.server_address[1]
+    host = f"127.0.0.1:{port}"
+    srv.RequestHandlerClass = make_handler(eng, dq, {host}, token="t")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def send(name, data, opts):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        c.request("POST", "/api/frame-upload", body=data, headers={
+            "Host": host, "X-O3in-Token": "t", "Content-Type": "application/octet-stream",
+            "X-O3in-Name": quote(name), "X-O3in-Options": quote(_json.dumps(opts))})
+        r = c.getresponse(); body = _json.loads(r.read() or b"{}"); c.close()
+        return r.status, body
+    try:
+        opts = {"frames": ["9:16"], "frame_options": {"captions": True, "quality": "best"}}
+        assert send("../../My trip.mp4", b"my video", opts)[0] == 200   # a name, never a path
+        dq.wait()
+        job = dq.jobs()[0]
+        assert job.status == "done", job.error
+        assert seen["data"] == b"my video" and seen["path"].name == "My trip.mp4"
+        assert seen["opts"]["captions"] and seen["opts"]["quality"] == "best"
+        assert job.files == [str(dest / "My trip (9x16).mp4")]
+        assert sorted(p.name for p in dest.iterdir()) == ["My trip (9x16).mp4"]  # not the sent copy
+        assert not seen["path"].parent.exists()                                    # the private folder is gone
+        assert send("notes.txt", b"x", opts)[0] == 400
+        assert send("clip.mp4", b"x", {"frames": []})[0] == 400
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
+def test_indian_scripts_are_written_in_english_letters_the_way_people_type():
+    from o3in.romanize import romanize, script_of
+    assert romanize("क्या हाल है") == "kya haal hai"                 # Hinglish
+    assert romanize("मैं ठीक हूँ, समझना करना") == "main theek hun, samajhna karna"
+    assert romanize("बहुत अच्छा प्यार") == "bahut accha pyaar"
+    assert romanize("చాలా బాగుంది") == "chala bagundi"              # Tinglish
+    assert romanize("నేను నీకు అమ్మ") == "nenu neeku amma"
+    assert romanize("ಕನ್ನಡ") == "kannada" and romanize("എന്താ വിശേഷം") == "enta vishesham"
+    assert romanize("Hello भाई १२३!") == "Hello bhaai 123!"         # English and digits kept
+    assert romanize("Привет") == "Privet" and romanize("你好") == "你好"
+    assert script_of("ok నేను") == "telugu" and script_of("hello") == "latin" and script_of("مرحبا") == "arabic"
+
+
+def test_caption_options_and_which_speech_model_hears_them():
+    from o3in import captions, reframe
+    o = reframe.options({"captions": True, "caption_language": "HI", "caption_letters": "roman"})
+    assert o["caption_language"] == "hi" and o["caption_letters"] == "roman"
+    o = reframe.options({"caption_language": "../x", "caption_letters": "klingon"})
+    assert o["caption_language"] == "" and o["caption_letters"] == "native"
+    assert captions.model_for("en") == "small"
+    assert captions.model_for("hi") == "turbo" and captions.model_for("te", "roman") == "turbo"
+    assert captions.model_for("te", "english") == "small"            # turbo can't translate well
+    assert set(captions.LETTERS) == {"native", "roman", "english"} and captions.LANGUAGES[""]
+
+
+def test_other_scripts_are_split_into_timed_words_and_drawn_with_a_font_that_has_their_letters(monkeypatch):
+    from o3in import captions as c
+    seg = type("S", (), {})
+    a, b, junk = seg(), seg(), seg()
+    a.text, a.t0, a.t1 = " क्या हाल है? ", 100, 300
+    b.text, b.t0, b.t1 = "[संगीत]", 300, 400
+    junk.text, junk.t0, junk.t1 = "�", 400, 410
+    words = c._words_by_sentence([a, b, junk])
+    assert [w.text for w in words] == ["क्या", "हाल", "है?"]
+    assert words[0].start == 1.0 and abs(words[-1].end - 3.0) < 1e-9
+    assert all(x.end <= y.start + 1e-9 for x, y in zip(words, words[1:]))
+    caps = c.group(words)
+    monkeypatch.setattr(c.sys, "platform", "darwin")
+    monkeypatch.setattr(c.os, "name", "posix")
+    assert c.font_name(caps) == "Kohinoor Devanagari" and "Kohinoor Devanagari" in c.ass(caps, 1080, 1920)
+    # No libass and no raqm: Pillow can't join Hindi letters, so they are written in English letters.
+    monkeypatch.setattr(c, "how_drawn", lambda: "pictures")
+    monkeypatch.setattr(c, "_shapes_text", lambda: False)
+    out, note = c.drawable(caps)
+    assert [w.text for w in out[0].words] == ["kya", "haal", "hai?"] and "English letters" in note
+    monkeypatch.setattr(c, "how_drawn", lambda: "libass")
+    hi = c.group(c._words_by_sentence([a]))
+    assert c.drawable(hi) == (hi, None)

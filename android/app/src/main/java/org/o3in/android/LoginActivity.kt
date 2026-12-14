@@ -1,50 +1,65 @@
 package org.o3in.android
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.view.Gravity
-import android.view.View
+import android.util.Log
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets as ComposeInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.o3in.android.ui.theme.O3inTheme
 
 /**
  * The site's own sign-in page. You type your password into the site, never into O3in.
  * When you tap Done, O3in takes this site's cookies from the page and nothing else.
  */
-class LoginActivity : Activity() {
+class LoginActivity : ComponentActivity() {
     companion object { const val SITE = "site" }
 
     private lateinit var web: WebView
     private var site: Signins.Site? = null
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    // What the top bar shows.
+    private var barTitle by mutableStateOf("Sign in")
+    private var canFinish by mutableStateOf(false)
+    private var loaded by mutableIntStateOf(0)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(SITE)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(4), dp(4), dp(4))
-        }
-        val title = TextView(this).apply { text = "Sign in"; setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium) }
-        bar.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val done = Button(this, null, 0, android.R.style.Widget_DeviceDefault_Button_Borderless_Colored).apply { text = "Done"; isEnabled = false }
-        bar.addView(done)
-        root.addView(bar)
-        val loading = ProgressBar(this, null, 0, android.R.style.Widget_DeviceDefault_ProgressBar_Horizontal).apply { max = 100 }
-        root.addView(loading, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)))
+        root.addView(ComposeView(this).apply { setContent { O3inTheme { TopBar() } } })
 
         web = WebView(this)
         web.settings.javaScriptEnabled = true
@@ -54,10 +69,10 @@ class LoginActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         web.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, p: Int) { loading.progress = p; loading.visibility = if (p < 100) View.VISIBLE else View.INVISIBLE }
+            override fun onProgressChanged(view: WebView, p: Int) { loaded = p }
         }
         web.webViewClient = object : WebViewClient() {
-            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { loading.visibility = View.VISIBLE }
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (loaded >= 100) loaded = 0 }
             // "Open app" and store links leave the web: stay on the sign-in page instead.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.url.scheme !in setOf("http", "https")
@@ -72,35 +87,59 @@ class LoginActivity : Activity() {
         Thread {
             val s = Signins.sites(this).firstOrNull { it.id == id }
             runOnUiThread {
-                if (s == null) { finish(); return@runOnUiThread }
+                if (s == null) { close("unknown site"); return@runOnUiThread }
                 site = s
-                title.text = "Sign in to ${s.name}"
-                done.isEnabled = true
+                barTitle = "Sign in to ${s.name}"
+                canFinish = true
                 web.loadUrl(s.home)
             }
         }.start()
 
-        done.setOnClickListener {
-            val s = site ?: return@setOnClickListener
-            done.isEnabled = false
-            Thread {
-                val error = Signins.finish(this, s)
-                runOnUiThread {
-                    if (error == null) {
-                        Toast.makeText(this, "Signed in to ${s.name}", Toast.LENGTH_SHORT).show(); finish()
-                    } else {
-                        Toast.makeText(this, "$error Finish signing in on the page, then tap Done.", Toast.LENGTH_LONG).show()
-                        done.isEnabled = true
-                    }
+        onBackPressedDispatcher.addCallback(this) { if (web.canGoBack()) web.goBack() else close("back") }
+    }
+
+    /** Leaves the sign-in page, and notes why in the log (never anything about the sign-in itself). */
+    private fun close(why: String) {
+        Log.i("O3in", "Sign-in page closed: $why")
+        finish()
+    }
+
+    private fun done() {
+        val s = site ?: return
+        canFinish = false
+        Thread {
+            val error = Signins.finish(this, s)
+            runOnUiThread {
+                if (error == null) {
+                    Toast.makeText(this, "Signed in to ${s.name}", Toast.LENGTH_SHORT).show(); close("signed in")
+                } else {
+                    Toast.makeText(this, "$error Finish signing in on the page, then tap Done.", Toast.LENGTH_LONG).show()
+                    canFinish = true
                 }
-            }.start()
+            }
+        }.start()
+    }
+
+    /** Close on the left, the site's name, Done on the right, and the page's loading line under it. */
+    @OptIn(ExperimentalMaterial3Api::class)
+    @androidx.compose.runtime.Composable
+    private fun TopBar() {
+        Box {
+            TopAppBar(
+                title = { Text(barTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { IconButton(onClick = { close("close button") }) { Icon(Icons.Filled.Close, contentDescription = "Close") } },
+                actions = { TextButton(onClick = ::done, enabled = canFinish) { Text("Done") } },
+                windowInsets = ComposeInsets(0.dp), // the window's padding already keeps it clear of the status bar
+            )
+            if (loaded < 100) {
+                LinearProgressIndicator(progress = { loaded / 100f },
+                    modifier = Modifier.fillMaxWidth().height(2.dp).align(androidx.compose.ui.Alignment.BottomCenter))
+            }
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (web.canGoBack()) web.goBack() else super.onBackPressed() }
-
     override fun onDestroy() {
+        Log.i("O3in", "Sign-in page destroyed (finishing=$isFinishing, recreating=$isChangingConfigurations)")
         web.stopLoading(); web.destroy()
         super.onDestroy()
     }

@@ -86,6 +86,7 @@ class DownloadRequest:
     write_thumbnail: bool = False
     include_images: bool = True
     items: list[int] | None = None  # 0-based indexes to save; None = every item
+    container_chosen: bool = False  # the person picked the file type: keep it exactly
 
 
 class Adapter(ABC):

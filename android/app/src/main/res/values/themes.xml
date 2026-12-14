@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The phone's own look: Material You colours on Android 12 and later, light or dark. -->
+    <!-- The window behind the Compose interface: light or dark as the phone is set, with no action
+         bar (each screen draws its own title). Compose's Material 3 theme does the rest. -->
     <style name="Theme.O3in" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

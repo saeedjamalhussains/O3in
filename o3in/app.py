@@ -47,6 +47,14 @@ def _native_window(running) -> bool:
         picked = window.create_file_dialog(kind, directory=current)
         return (picked[0] if isinstance(picked, (list, tuple)) else picked) or None
     running.hooks["choose_folder"] = choose_folder
+
+    def choose_video() -> str | None:
+        """The system's own file picker, for a video to frame; None if the person cancels."""
+        kind = getattr(getattr(webview, "FileDialog", None), "OPEN", None) or getattr(webview, "OPEN_DIALOG")
+        picked = window.create_file_dialog(kind, allow_multiple=False,
+                                           file_types=("Videos (*.mp4;*.mov;*.mkv;*.webm;*.m4v)", "All files (*.*)"))
+        return (picked[0] if isinstance(picked, (list, tuple)) else picked) or None
+    running.hooks["choose_video"] = choose_video
     try:
         # private_mode: the window keeps no cookies, cache or storage between runs.
         webview.start(private_mode=True)

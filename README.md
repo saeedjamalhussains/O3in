@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.3.2</b> · Mac · Windows · Linux · Android<br>
+  <b>Version 1.5</b> · Mac · Windows · Linux · Android<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest
 </p>
 
@@ -34,11 +34,24 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Best quality by default.** O3in picks the best version the website has, and joins video and sound without re-encoding.
 - **Choose exactly what you want.** Best quality, a chosen resolution, a small file, video only, audio only, or the complete post with its caption.
 - **Pick items.** From a carousel, gallery or playlist, save only the items you choose.
+- **Auto framing.** Make vertical (9:16), portrait (4:5), square (1:1) or wide (16:9) copies that follow the person or the action.
 - **Many links at once.** Paste several links and they download together in the queue. Nothing is kept once they're saved.
 - **Your folder.** Save to any folder you like, and optionally sort into folders by site and account.
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.5
+
+- **A new look.** The desktop app has a sidebar with four places: **Download**, **Frame**, **Queue** and **Sign-ins**. Choices are grouped lists, each with one clear button, and extra options stay out of the way until you open them. Each system keeps its own fonts, colours and accent, in light and dark. In a narrow window the sidebar becomes a bar along the top.
+- **Auto framing for Reels, Shorts and TikTok** (Mac, Windows, Linux), on its own **Frame** page with its own settings. Paste a link, or choose a video on your computer, pick **9:16**, **4:5**, **1:1** or **16:9**, and O3in saves a copy in each shape. It finds the faces, or the movement, and keeps them in the picture, and starts fresh at every cut. Black bars are left out.
+- **Calm, smooth camera moves.** The frame holds still while the subject stays near the middle. When the subject really moves, the frame makes one slow move after it, easing in and out, then rests. Brief flickers in where the subject seems to be never move it. Each shot keeps one zoom, and the frame moves by single pixels, so slow pans don't judder. Wide shots of people get a gentle zoom, never so far that the picture turns soft.
+- **Whole picture, blurred sides.** Instead of cropping, a version can show the whole video over a blurred copy of itself.
+- **Sound clean-up.** Even out the loudness to what social apps use (-14 LUFS), and optionally take out background noise such as hum, fans and hiss. The sound stays in sync.
+- **Auto captions** (Apple Silicon Macs, Windows, Linux). What is said is written on the video a few words at a time, with the spoken word lit up. Each shape gets captions sized for it, never more than two lines: on tall videos they sit above the apps' buttons, and on feed posts and wide videos they sit lower. Speech is recognised on your computer with whisper.cpp; its speech model (190 MB) is downloaded the first time. The captions are part of the picture, so there is no extra file to keep with the video. They work with any ffmpeg: where ffmpeg can't draw text itself (Homebrew's has no libass), O3in draws them with Pillow.
+- **Captions in your language.** Choose the language spoken (Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Urdu, Spanish, Arabic, Japanese… 30 by name, or let O3in recognise it) and how it is written: in the language's own letters, in English letters the way people type in chats (Hinglish "kya haal hai", Tinglish "chala bagundi"), or translated into English. English words in the speech stay in English. Languages other than English use whisper's larger turbo model (574 MB, downloaded the first time). Hindi is recognised very well; Telugu, Tamil and some other languages less so, a limit of whisper itself. Drawing Indian and Arabic letters needs ffmpeg with libass (O3in's own ffmpeg has it); with another ffmpeg, Indian languages are written in English letters instead. On the command line: `--caption-language hi --caption-letters roman`.
+- The framed copies are new files, so they are re-encoded (H.264 MP4, sound copied when it can be). From a link, the Frame page saves only the framed copies; the video it downloads to make them is deleted afterwards (`o3in get --frame 9:16 --only-framed` on the command line). You can also drop or choose your own video on the Frame page, with captions and quality up to 4K: in the O3in window the copies go next to it; when it is sent from a browser, it is framed in a private temporary folder and only the copies are saved, in your download folder.
+- **Audio fixes.** "Audio only" from sites that only offer combined files (X, some Facebook videos) is now saved as an .m4a file that QuickTime, Music and phones play, instead of .mka. When a site offers a post without any sound, O3in says so, instead of saving a silent file without a word or failing with a technical error. Videos whose picture and sound O3in couldn't join into one WebM or MKV file (a false alarm in its own check) are joined again: before, picture and sound were saved as separate files, so the video and its framed copies had no sound. ffmpeg can now open https links on macOS ("certificate verify failed" before), which stream downloads and reading video details depend on.
 
 ## What's new in 1.3.2
 
