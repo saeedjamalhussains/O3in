@@ -268,6 +268,7 @@ class DownloadQueue:
             return
         if job.source:
             sent = Path(job.source).parent if job.only_framed else None  # the private folder it was sent to
+            error = None
             try:
                 self._frame(job, [job.source], fail=True)
                 if sent is not None:
@@ -275,12 +276,17 @@ class DownloadQueue:
                     if not made:  # the video already has every chosen shape
                         raise RuntimeError("Nothing to make: the video already has " + " and ".join(job.frames) + " shape.")
                     job.files = [str(_move_into(Path(f), sent, Path(job.folder))) for f in made]
-                job.status, job.ended = "done", time.monotonic()
             except Exception as e:  # noqa: BLE001
-                job.status, job.error, job.reason = "failed", str(e), "error"
+                error = str(e)
             finally:
+                # Tidied up before the job counts as finished: whoever is told it's done (the page,
+                # a test) never finds the sent copy still there.
                 if sent is not None:
                     shutil.rmtree(sent, ignore_errors=True)
+            if error is None:
+                job.status, job.ended = "done", time.monotonic()
+            else:
+                job.status, job.error, job.reason = "failed", error, "error"
             return
         while True:
             job.attempts += 1

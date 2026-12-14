@@ -301,3 +301,17 @@ jobs:
             while read -r id; do
               gh api -X DELETE "repos/$REPO/actions/artifacts/$id" && echo "Deleted artifact $id"
             done
+      # Releases keep their files: only the list of earlier runs of this workflow (and their
+      # logs) goes. Runs still going, and any started after this one, are left alone.
+      - name: Delete earlier runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          read -r workflow started < <(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.workflow_id) \(.run_started_at)"')
+          gh api --paginate "repos/$REPO/actions/workflows/$workflow/runs?status=completed&per_page=100" \
+            --jq ".workflow_runs[] | select(.id != $RUN_ID) | select(.created_at < \"$started\") | .id" |
+            while read -r id; do
+              gh api -X DELETE "repos/$REPO/actions/runs/$id" && echo "Deleted run $id" || echo "Couldn't delete run $id"
+            done
