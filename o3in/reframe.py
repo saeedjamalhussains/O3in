@@ -146,11 +146,34 @@ def crop_size(video: Video, aspect: str) -> tuple[int, int]:
     return int(w) // 2 * 2, int(h) // 2 * 2
 
 
+UPSCALE = 2.0         # a small window is scaled up to the apps' size (1080), at most this much
+
+
+def _sized(w: float, h: float, aspect: str, short: int) -> tuple[int, int]:
+    """(w, h) made smaller to `short` on its short side; or, when smaller than the apps' size
+    (1080), made bigger towards it (at most UPSCALE times), in the exact shape. The apps blow a
+    small video up anyway, and less well; a 9:16 slice of a 1080p video is only 606 across."""
+    aw, ah, _ = ASPECTS[aspect]
+    least = min(w, h)
+    if least > short:
+        scale = short / least
+    elif least < min(short, SHORT_SIDE):
+        scale = min(UPSCALE, min(short, SHORT_SIDE) / least)
+    else:
+        return int(w) // 2 * 2, int(h) // 2 * 2
+    if scale <= 1.0:
+        return int(w * scale) // 2 * 2, int(h * scale) // 2 * 2
+    if w <= h:
+        ow = int(round(w * scale / 2)) * 2
+        return ow, int(round(ow * ah / aw / 2)) * 2
+    oh = int(round(h * scale / 2)) * 2
+    return int(round(oh * aw / ah / 2)) * 2, oh
+
+
 def output_size(video: Video, aspect: str, short: int = SHORT_SIDE) -> tuple[int, int]:
-    """The crop, made smaller to `short` on its short side if it is bigger. Never made bigger."""
+    """The crop's size in the new version (see _sized)."""
     cw, ch = crop_size(video, aspect)
-    scale = min(1.0, short / min(cw, ch))
-    return int(cw * scale) // 2 * 2, int(ch * scale) // 2 * 2
+    return _sized(cw, ch, aspect, short)
 
 
 def fits_already(video: Video, aspect: str) -> bool:
@@ -167,7 +190,8 @@ class Look:
     faces: list[tuple[float, float, float, float]] = field(default_factory=list)  # x, y, w, h (0–1)
     cx: float = 0.5   # where the interest is when there are no faces (0–1)
     cy: float = 0.5
-    cut: bool = False  # a new shot starts here
+    cut: bool = False  # a new shot starts here…
+    cut_at: float | None = None  # …at this time exactly (the look is up to a fifth of a second later)
     ids: list[int] = field(default_factory=list)       # which face is which, the same across a shot
     turns: list[float] = field(default_factory=list)   # where each face looks (see Face.turn)
     acts: list[float] = field(default_factory=list)    # how much each face moves (talks, sings, turns)
@@ -176,24 +200,41 @@ class Look:
     people: list[tuple[float, float, float, float]] = field(default_factory=list)
     people_ids: list[int] = field(default_factory=list)
     people_acts: list[float] = field(default_factory=list)
+    # How sharp each face and person is next to the rest of the picture: the original camera
+    # keeps whoever the shot is about in focus, and lets the background blur.
+    sharp: list[float] = field(default_factory=list)
+    people_sharp: list[float] = field(default_factory=list)
+    # What each person is wearing, as a colour signature: the same clothes are the same person.
+    people_wear: list[tuple] = field(default_factory=list)
     # How fast each face (or person) crosses the picture, in pictures a second (+ to the right).
     vels: list[float] = field(default_factory=list)
     people_vels: list[float] = field(default_factory=list)
     pan: tuple[float, float] = (0.0, 0.0)  # how far the original camera moved since the look before
 
 
-def _frames(video: Video, color: bool = False):
+CUT_SIZE = (64, 36)   # every frame, this small, to find each cut to the frame
+
+
+def _frames(video: Video, color: bool = False, every: Path | None = None):
     """Grey frames, SAMPLE_FPS a second, SAMPLE_WIDTH across. With `color`, each comes with the
-    same picture in colour at FACE_WIDTH across, for the face finder: (grey, colour)."""
+    same picture in colour at FACE_WIDTH across, for the face finder: (grey, colour). With
+    `every`, the same decoding also writes every frame there, tiny and grey (CUT_SIZE), to find
+    the cuts exactly: one pass over the video does both."""
     import numpy as np
     w = FACE_WIDTH if color else SAMPLE_WIDTH
     h = max(2, int(round(w * video.height / video.width / 2)) * 2)
     gw = SAMPLE_WIDTH
     gh = max(2, int(round(gw * video.height / video.width / 2)) * 2)
+    look = f"fps={SAMPLE_FPS},scale={w}:{h}:flags=area,format={'bgr24' if color else 'gray'}"
+    if every is None:
+        outputs = ["-map", "0:v:0", "-vf", look, "-f", "rawvideo", "-"]
+    else:
+        outputs = ["-filter_complex", f"[0:v:0]split[a][b];[a]{look}[look];"
+                   f"[b]scale={CUT_SIZE[0]}:{CUT_SIZE[1]}:flags=area,format=gray[every]",
+                   "-map", "[look]", "-f", "rawvideo", "-",
+                   "-map", "[every]", "-fps_mode", "passthrough", "-f", "rawvideo", "-y", str(every)]
     proc = subprocess.Popen(
-        [ffmpeg_path(), "-v", "error", "-nostdin", "-i", str(video.path), "-map", "0:v:0", "-an", "-sn",
-         "-vf", f"fps={SAMPLE_FPS},scale={w}:{h}:flags=area", "-pix_fmt", "bgr24" if color else "gray",
-         "-f", "rawvideo", "-"],
+        [ffmpeg_path(), "-v", "error", "-nostdin", "-i", str(video.path), "-an", "-sn", *outputs],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **runtime.no_window())
     size = w * h * (3 if color else 1)
     if color:
@@ -215,13 +256,51 @@ def _frames(video: Video, color: bool = False):
         proc.wait()
 
 
+def _cuts(path: Path, fps: float) -> list[float] | None:
+    """The times of the cuts, to the frame, from every frame written tiny by _frames. A cut is a
+    frame much unlike the one before it that stays unlike it even moved by the camera's own pan
+    (a fast whip-pan or a shake changes every pixel too, but it is the same picture shifted).
+    None when the frames couldn't be read."""
+    import numpy as np
+    try:
+        data = np.fromfile(path, dtype=np.uint8)
+    except OSError:
+        return None
+    w, h = CUT_SIZE
+    n = len(data) // (w * h)
+    if n < 2:
+        return None
+    frames = data[: n * w * h].reshape(n, h, w).astype(np.int16)
+    diff = np.abs(np.diff(frames, axis=0)).mean(axis=(1, 2))   # diff[i]: frame i+1 against frame i
+    cuts = []
+    for i in np.nonzero(diff > 14)[0]:
+        near = np.concatenate([diff[max(0, i - 6):i], diff[i + 1:i + 7]])
+        if diff[i] < 30 and (not len(near) or diff[i] < 2.5 * float(np.median(near)) + 6):
+            continue  # changing all the time (fast action, flashing lights), not one jump
+        a, b = frames[i], frames[i + 1]
+        moved = min(float(np.abs(b[max(0, dy):h + min(0, dy), max(0, dx):w + min(0, dx)] -
+                                 a[max(0, -dy):h - max(0, dy), max(0, -dx):w - max(0, dx)]).mean())
+                    for dy in range(-4, 5, 2) for dx in range(-8, 9, 2))
+        if moved < 0.45 * diff[i]:
+            continue  # the same picture moved: the camera swung, it didn't cut
+        if not cuts or (i + 1) / fps - cuts[-1] > 0.15:  # one cut per jump
+            cuts.append((i + 1) / fps)
+    return cuts
+
+
 # The face finder is YuNet (MIT licence, by Shiqi Yu, from the OpenCV model zoo), a small neural
 # network that OpenCV runs on its own: it finds faces turned to the side, small, half-lit or
 # partly hidden that the old Haar finder missed, and also marks the eyes, nose and mouth. Without
 # it (an OpenCV older than 4.8) the Haar finder is used.
 FACE_MODEL = Path(__file__).resolve().parent / "models" / "face_detection_yunet_2023mar.onnx"
 FACE_WIDTH = 640      # pixels across, for the face finder (it finds faces from about 10 pixels)
-FACE_SCORE = 0.7      # how sure the finder must be
+FACE_SCORE = 0.7      # how sure the finder must be of a face of usual size…
+
+
+def _sure_enough(w: float, score: float) -> bool:
+    """…less of a big one (it is surest of faces up to about 300 pixels, so a close-up scores
+    lower), much more of a tiny one (glare, patterns and crowds far away look like tiny faces)."""
+    return score >= (0.85 if w < 0.03 else 0.5 if w >= 0.12 else FACE_SCORE)
 
 
 @dataclass
@@ -252,7 +331,7 @@ def _face_finder():
         return None
     if hasattr(cv2, "FaceDetectorYN") and FACE_MODEL.exists():
         try:
-            net = cv2.FaceDetectorYN.create(str(FACE_MODEL), "", (FACE_WIDTH, FACE_WIDTH), FACE_SCORE, 0.3, 50)
+            net = cv2.FaceDetectorYN.create(str(FACE_MODEL), "", (FACE_WIDTH, FACE_WIDTH), 0.5, 0.3, 50)
         except cv2.error:
             net = None
         if net is not None:
@@ -272,7 +351,8 @@ def _face_finder():
                     if x1 - x0 < 4 or y1 - y0 < 4:
                         continue
                     marks = [(float(f[4 + 2 * k]), float(f[5 + 2 * k])) for k in range(5)]
-                    faces.append(Face(x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h, float(f[14]), _turn(marks)))
+                    if _sure_enough((x1 - x0) / w, float(f[14])):
+                        faces.append(Face(x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h, float(f[14]), _turn(marks)))
                 return faces
             return find
     base = Path(cv2.data.haarcascades)
@@ -332,8 +412,8 @@ def _person_finder():
     std = np.array([57.375, 57.12, 58.395], np.float32)
     names = net.getUnconnectedOutLayersNames()
 
-    def find(bgr) -> list[tuple[float, float, float, float]]:
-        """People; where there are none, moving things."""
+    def find(bgr) -> tuple[list[tuple[float, float, float, float]], bool]:
+        """(people, True); where there are none, (moving things, False)."""
         h, w = bgr.shape[:2]
         scale = size / max(h, w)
         nw, nh = max(1, int(w * scale)), max(1, int(h * scale))
@@ -357,9 +437,10 @@ def _person_finder():
             scores.append(score[keep])
             kinds.append(kind[keep])
         if not boxes:
-            return []
+            return [], False
         b, sc, kd = np.concatenate(boxes), np.concatenate(scores), np.concatenate(kinds)
-        if (kd == 0).any():  # people come first: things only where there is nobody
+        people = bool((kd == 0).any())
+        if people:  # people come first: things only where there is nobody
             b, sc = b[kd == 0], sc[kd == 0]
         chosen = cv2.dnn.NMSBoxes(np.column_stack((b[:, :2], b[:, 2:] - b[:, :2])).tolist(), sc.tolist(),
                                   PERSON_SCORE, 0.6)
@@ -369,7 +450,7 @@ def _person_finder():
             x1, y1 = min(1.0, (b[i, 2] - left) / nw), min(1.0, (b[i, 3] - top) / nh)
             if y1 - y0 >= 0.06 and x1 - x0 >= 0.02:  # big enough to matter
                 found.append((float(x0), float(y0), float(x1 - x0), float(y1 - y0)))
-        return found
+        return found, people
     return find
 
 
@@ -411,6 +492,47 @@ def _pan(gray, prev, np):
     return (float(dx), float(dy)), moved
 
 
+def _detail(gray, box) -> float:
+    """How sharp the picture is inside `box` (0–1 of the picture): the spread of its edges."""
+    import cv2
+    if gray is None:
+        return 0.0
+    h, w = gray.shape
+    x0, y0 = int(box[0] * w), int(box[1] * h)
+    x1, y1 = max(x0 + 2, int((box[0] + box[2]) * w)), max(y0 + 2, int((box[1] + box[3]) * h))
+    part = gray[y0:y1, x0:x1]
+    if part.size < 16:
+        return 0.0
+    return float(cv2.Laplacian(part.astype("float32"), cv2.CV_32F).var())
+
+
+WEAR_BINS = (8, 4)    # colour (hue) by how strong it is (saturation), for the clothes' signature
+
+
+def _wear(bgr, box) -> tuple:
+    """The colours a person is wearing (the middle of the body, not the background around them),
+    as a short list of shares adding up to 1."""
+    import cv2
+    if bgr is None:
+        return ()
+    h, w = bgr.shape[:2]
+    x0, x1 = int((box[0] + box[2] * 0.25) * w), int((box[0] + box[2] * 0.75) * w)
+    y0, y1 = int((box[1] + box[3] * 0.2) * h), int((box[1] + box[3] * 0.7) * h)
+    part = bgr[y0:max(y0 + 2, y1), x0:max(x0 + 2, x1)]
+    if part.size < 12:
+        return ()
+    hist = cv2.calcHist([cv2.cvtColor(part, cv2.COLOR_BGR2HSV)], [0, 1], None, list(WEAR_BINS), [0, 180, 0, 256]).ravel()
+    total = float(hist.sum()) or 1.0
+    return tuple(float(v) / total for v in hist)
+
+
+def _unlike(a: tuple, b: tuple) -> float:
+    """How different two colour signatures are: 0 the same, 1 nothing in common."""
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    return math.sqrt(max(0.0, 1.0 - sum(math.sqrt(x * y) for x, y in zip(a, b))))
+
+
 def _activity(now, before, box, np) -> float:
     """How much the picture changed inside `box` since the look before, beyond how much the whole
     picture changed (the camera moving, the light changing): a face talking or a person dancing
@@ -431,19 +553,23 @@ def look(video: Video, progress=None) -> list[Look]:
     """Look through the whole video once. The same looks serve every shape."""
     import numpy as np
     find_faces = _face_finder()
-    find_people = _person_finder() if find_faces else None
+    find_people = _person_finder() if find_faces else None  # every look: a big person beats a tiny face
     looks: list[Look] = []
     prev = prev_small = None
     brightest_col = brightest_row = None
     expected = max(1, int(video.duration * SAMPLE_FPS))
     prev_fine = None
-    for i, (gray, bgr) in enumerate(_frames(video, color=find_faces is not None)):
+    work = tempfile.TemporaryDirectory(prefix="o3in-look-")
+    every = Path(work.name) / "every.gray"
+    for i, (gray, bgr) in enumerate(_frames(video, color=find_faces is not None, every=every)):
         small = gray[::8, ::8].astype(np.int16)
         cut = prev_small is not None and float(np.abs(small - prev_small).mean()) > 30
         pan, steady_prev = ((0.0, 0.0), None) if cut or prev is None else _pan(gray, prev, np)
         cx, cy = _interest(gray, steady_prev, np)
         found = find_faces(bgr) if find_faces else []
-        people = find_people(bgr) if find_people and not found else []
+        people, persons = find_people(bgr) if find_people else ([], False)
+        if found and not persons:
+            people = []  # with faces about, things don't matter
         fine = None
         if bgr is not None:
             import cv2
@@ -455,9 +581,13 @@ def look(video: Video, progress=None) -> list[Look]:
                                     (fine.shape[1], fine.shape[0]), borderMode=cv2.BORDER_REPLICATE).astype(np.int16)
         # A face's movement is measured on its lower half (the mouth: talking, singing).
         acts = [_activity(fine, before, (f.x, f.y + f.h * 0.5, f.w, f.h * 0.5), np) for f in found]
+        everywhere = _detail(fine, (0.0, 0.0, 1.0, 1.0)) if fine is not None else 0.0
         looks.append(Look(i / SAMPLE_FPS, [(f.x, f.y, f.w, f.h) for f in found], cx, cy, cut or i == 0,
                           turns=[f.turn for f in found], acts=acts, people=people,
                           people_acts=[_activity(fine, before, b, np) for b in people],
+                          sharp=[_detail(fine, (f.x, f.y, f.w, f.h)) / (everywhere + 1e-3) for f in found],
+                          people_sharp=[_detail(fine, b) / (everywhere + 1e-3) for b in people],
+                          people_wear=[_wear(bgr, b) for b in people],
                           pan=(pan[0] / gray.shape[1], pan[1] / gray.shape[0])))
         prev, prev_small, prev_fine = gray, small, fine
         col, row = gray.max(axis=0), gray.max(axis=1)
@@ -465,13 +595,30 @@ def look(video: Video, progress=None) -> list[Look]:
         brightest_row = row if brightest_row is None else np.maximum(brightest_row, row)
         if progress and i % 10 == 0:
             progress(min(1.0, i / expected))
+    exact = _cuts(every, video.fps)
+    work.cleanup()
     if not looks:
         raise ReframeError("ffmpeg couldn't read the video's pictures.")
+    if exact is not None:
+        _place_cuts(looks, exact)
     _track(looks)
     video.content = _without_bars(brightest_col, brightest_row, np)
     _into_picture(looks, video.content)
     _velocities(looks)
     return looks
+
+
+def _place_cuts(looks: list[Look], cuts: list[float]) -> None:
+    """The shots start at the cuts found to the frame (not at the look after them, up to a fifth
+    of a second late), and only there: a look that only seemed to start a shot (a fast pan, a
+    flash) doesn't."""
+    for lk in looks[1:]:
+        lk.cut, lk.cut_at = False, None
+    for c in cuts:
+        k = math.ceil(c * SAMPLE_FPS - 1e-6)  # the first look at or after the cut
+        if 0 < k < len(looks):
+            looks[k].cut = True
+            looks[k].cut_at = c if looks[k].cut_at is None else min(looks[k].cut_at, c)
 
 
 def _without_bars(col, row, np) -> tuple[float, float, float, float]:
@@ -519,19 +666,35 @@ def _track(looks: list[Look]) -> None:
             lk.acts = [0.0] * len(lk.faces)
         if len(lk.people_acts) != len(lk.people):
             lk.people_acts = [0.0] * len(lk.people)
+        if len(lk.sharp) != len(lk.faces):
+            lk.sharp = [1.0] * len(lk.faces)
+        if len(lk.people_sharp) != len(lk.people):
+            lk.people_sharp = [1.0] * len(lk.people)
+        if len(lk.people_wear) != len(lk.people):
+            lk.people_wear = [()] * len(lk.people)
     cuts = [lk.cut for lk in looks]
     faces, ids, extra = _link([lk.faces for lk in looks],
-                              [list(zip(lk.turns, lk.acts)) for lk in looks], cuts)
-    people, people_ids, people_extra = _link([lk.people for lk in looks],
-                                             [[(a,) for a in lk.people_acts] for lk in looks], cuts)
+                              [list(zip(lk.turns, lk.acts, lk.sharp)) for lk in looks], cuts)
+    # People are also told apart by their clothes: dancers crossing keep who they are.
+    people, people_ids, people_extra = _link(
+        [lk.people for lk in looks],
+        [[(a, sh, *wear) for a, sh, wear in zip(lk.people_acts, lk.people_sharp, lk.people_wear)] for lk in looks],
+        cuts, alike=lambda e, g: _unlike(tuple(e[2:]), tuple(g[2:])))
     for lk, f, i, e, p, pi, pe in zip(looks, faces, ids, extra, people, people_ids, people_extra):
-        lk.faces, lk.ids, lk.turns, lk.acts = f, i, [x[0] for x in e], [x[1] for x in e]
-        lk.people, lk.people_ids, lk.people_acts = p, pi, [x[0] for x in pe]
+        lk.faces, lk.ids, lk.turns, lk.acts, lk.sharp = f, i, [x[0] for x in e], [x[1] for x in e], [x[2] for x in e]
+        lk.people, lk.people_ids = p, pi
+        lk.people_acts, lk.people_sharp = [x[0] for x in pe], [x[1] for x in pe]
+        lk.people_wear = [tuple(x[2:]) for x in pe]
 
 
-def _link(boxes: list[list[tuple]], extras: list[list[tuple]], cuts: list[bool]):
+WEAR_DIFFERENT = 0.45  # clothes this different (see _unlike) are someone else's
+
+
+def _link(boxes: list[list[tuple]], extras: list[list[tuple]], cuts: list[bool], alike=None):
     """Ids for boxes seen look after look (see _track); returns the boxes, ids and extras, with
-    boxes seen once dropped and short gaps filled in."""
+    boxes seen once dropped and short gaps filled in. `alike(extra, extra)`, if given, says how
+    different two looks of someone are (0–1): it counts in matching them, and someone too
+    different is someone else."""
     boxes = [list(b) for b in boxes]
     extras = [list(e) for e in extras]
     ids_all: list[list[int]] = []
@@ -540,6 +703,7 @@ def _link(boxes: list[list[tuple]], extras: list[list[tuple]], cuts: list[bool])
     # that it is looked for where it is heading, not where it was: a fast runner stays themself.
     active: dict[int, tuple[int, tuple]] = {}
     speed: dict[int, tuple[float, float]] = {}
+    last: dict[int, tuple] = {}  # id: its extras where it was last seen
     for i, found in enumerate(boxes):
         if cuts[i]:
             active = {}
@@ -549,13 +713,16 @@ def _link(boxes: list[list[tuple]], extras: list[list[tuple]], cuts: list[bool])
             for tid, (k, g) in active.items():
                 if i - k > TRACK_GAP:
                     continue
+                differ = alike(extras[i][j], last[tid]) if alike else 0.0
+                if differ > WEAR_DIFFERENT:
+                    continue
                 size = max(f[2], f[3], g[2], g[3])
                 vx, vy = speed.get(tid, (0.0, 0.0))
                 gx, gy = g[0] + g[2] / 2 + vx * (i - k), g[1] + g[3] / 2 + vy * (i - k)
                 away = math.hypot(fx - gx, fy - gy) / max(size, 1e-6)
                 grown = (f[2] * f[3]) / max(g[2] * g[3], 1e-9)
                 if away < 1.0 + 0.25 * (i - k - 1) and 0.4 < grown < 2.5:
-                    pairs.append((away, j, tid))
+                    pairs.append((away + 1.5 * differ, j, tid))
         ids: list = [None] * len(found)
         taken = set()
         for _, j, tid in sorted(pairs):
@@ -571,6 +738,7 @@ def _link(boxes: list[list[tuple]], extras: list[list[tuple]], cuts: list[bool])
                 old = speed.get(ids[j], step)
                 speed[ids[j]] = (0.5 * old[0] + 0.5 * step[0], 0.5 * old[1] + 0.5 * step[1])
             active[ids[j]] = (i, f)
+            last[ids[j]] = extras[i][j]
         ids_all.append(ids)
 
     seen: dict[int, list[int]] = {}
@@ -627,6 +795,12 @@ def _main_face(shot: list[Look], people: bool = False):
 
 SWITCH_AFTER = SAMPLE_FPS        # looks someone else must be clearly the one to watch before the camera goes
 STAY_AT_LEAST = 2 * SAMPLE_FPS   # looks the camera stays with whoever it follows, at least
+# How freely the window follows whoever it frames: it stays put while they move less than
+# FOLLOW_DEAD of its width, moves once they have for FOLLOW_CONFIRM looks, then rests at least
+# FOLLOW_REST seconds.
+FOLLOW_DEAD = 0.14
+FOLLOW_CONFIRM = SAMPLE_FPS // 2 + 1
+FOLLOW_REST = 1.5
 CUT_AWAY = 0.5                   # a move further than this much of the window is a cut, not a glide
 
 
@@ -638,40 +812,98 @@ def _leads(shot: list[Look], people: bool = False) -> list:
     with each person for two seconds at least."""
     def parts(lk):
         return (lk.people, lk.people_ids, lk.people_acts) if people else (lk.faces, lk.ids, lk.acts)
-    raw: dict[int, dict[int, float]] = {}
-    for i, lk in enumerate(shot):
-        boxes, ids, acts = parts(lk)
-        acts = acts if len(acts) == len(ids) else [0.0] * len(ids)
-        for tid, act in zip(ids, acts):
-            raw.setdefault(tid, {})[i] = act
-    smooth: dict[tuple[int, int], float] = {}
-    for tid, seen in raw.items():  # over a second either side: one word is not a conversation
-        for i in seen:
-            near = [seen[k] for k in range(i - SAMPLE_FPS, i + SAMPLE_FPS + 1) if k in seen]
-            smooth[i, tid] = sum(near) / len(near)
+
+    def fit(values, n):
+        return values if len(values) == n else [0.0] * n
+
+    def smoothed(per_look):  # over a second either side: one word is not a conversation
+        raw: dict[int, dict[int, float]] = {}
+        for i, (ids, values) in enumerate(per_look):
+            for tid, v in zip(ids, values):
+                raw.setdefault(tid, {})[i] = v
+        out: dict[tuple[int, int], float] = {}
+        for tid, seen in raw.items():
+            for i in seen:
+                near = [seen[k] for k in range(i - SAMPLE_FPS, i + SAMPLE_FPS + 1) if k in seen]
+                out[i, tid] = sum(near) / len(near)
+        return out
+    smooth = smoothed([(parts(lk)[1], fit(parts(lk)[2], len(parts(lk)[1]))) for lk in shot])
+    sharp = smoothed([(parts(lk)[1], fit(lk.people_sharp if people else lk.sharp, len(parts(lk)[1])))
+                      for lk in shot])
     most = max(smooth.values(), default=0.0)
     lasting = _weights(shot, people)
     top = max(lasting.values(), default=1.0) or 1.0
 
-    def worth(i, box, tid):
-        size = math.sqrt(box[2] * box[3])
+    def worth(i, box, tid, j):
+        size = math.sqrt(box[2] * box[3])  # the big ones are the ones the shot is about
         middle = 1 - min(1.0, abs(box[0] + box[2] / 2 - 0.5) * 2) * 0.5
         act = smooth[i, tid] / most if most > 0.5 else 0.0  # nobody moves: size and place decide
-        return size * middle * (0.3 + act) * (0.6 + 0.4 * lasting[tid] / top)
+        # A tiny face's movement is mostly the blur and bustle around it, not someone singing.
+        act *= min(1.0, max(box[2], box[3] / BODY) / 0.08)
+        # In focus: the original camera keeps whoever matters sharp and lets the rest blur.
+        sharpest = max((sharp.get((i, t), 0.0) for t in parts(shot[i])[1]), default=0.0)
+        focus = sharp.get((i, tid), 0.0) / sharpest if sharpest > 0 else 1.0
+        # Followed: the original camera pans and this one stays put in its picture, while
+        # everything else slides by: it is following them.
+        lk = shot[i]
+        vels = fit(lk.people_vels if people else lk.vels, len(parts(lk)[1]))
+        panning = abs(lk.pan[0]) * SAMPLE_FPS
+        followed = 1.3 if panning > 0.03 and abs(vels[j]) < 0.3 * panning else 1.0
+        # The director puts the lead in the middle of the picture…
+        middle = 1 - min(1.0, abs(box[0] + box[2] / 2 - 0.5) * 2) * 0.8
+        # …and never cut off by its edge: someone half out of it is passing in front.
+        if box[0] < 0.01 or box[0] + box[2] > 0.99:
+            middle *= 0.5
+        if people:
+            # …dressed unlike the dancers around them (who wear the same)…
+            wear = lk.people_wear if len(lk.people_wear) == len(lk.people) else []
+            others = [_unlike(wear[j], w) for k, w in enumerate(wear) if k != j] if wear else []
+            stands_out = (1 - W_WEAR / 2) + W_WEAR * (sum(others) / len(others)) if others else 1.0
+            # A head cut off by the top of the picture: someone close in front, not the lead.
+            if box[1] < 0.03 and not any(box[0] <= f[0] + f[2] / 2 <= box[0] + box[2] for f in lk.faces):
+                middle *= HEADLESS
+            # …and someone rushing across the picture is passing by, not the subject.
+            crossing = 0.6 if abs(vels[j]) > 0.8 else 1.0
+            followed *= stands_out * crossing
+            # In a dance everyone moves: moving most says less about a person than about a face.
+            act = 0.3 + W_ACT * act
+        return (size * middle * (0.3 + act) * (0.6 + 0.4 * lasting[tid] / top)
+                * (1 - W_FOCUS + W_FOCUS * focus) * followed)
 
-    out: list = []
-    current, better, since = None, 0, STAY_AT_LEAST
+    scores = []
     for i, lk in enumerate(shot):
         boxes, ids, _ = parts(lk)
+        scores.append({tid: worth(i, b, tid, j) for j, (b, tid) in enumerate(zip(boxes, ids))})
+
+    def opening(i):  # who is most worth watching over the coming second, not just in this look
+        total: dict[int, float] = {}
+        count: dict[int, int] = {}
+        ahead = [score for score in scores[i:i + SAMPLE_FPS + 1] if score]
+        for score in ahead:
+            for tid, v in score.items():
+                total[tid] = total.get(tid, 0.0) + v
+                count[tid] = count.get(tid, 0) + 1
+        # How worth watching while on screen; being seen a look later (found late) costs little.
+        mean = {tid: total[tid] / count[tid] * math.sqrt(count[tid] / len(ahead)) for tid in total}
+        return max(mean, key=mean.get)
+
+    first = next((i for i, score in enumerate(scores) if score), None)
+    star = opening(first) if first is not None else None  # who the shot's first second is about
+    out: list = []
+    current, better, since = None, 0, STAY_AT_LEAST
+    for i, score in enumerate(scores):
         since += 1
-        if ids:
-            score = {tid: worth(i, b, tid) for b, tid in zip(boxes, ids)}
+        if score:
             best = max(score, key=score.get)
-            if current not in score:            # gone from the picture: follow the next best now
-                current, better, since = best, 0, 0
+            if i <= first + SAMPLE_FPS and star in score and current != star:
+                current, better, since = star, 0, 0  # seen a moment late (a face turning in)
+            elif current not in score:            # new, or gone from the picture: follow the next best
+                current, better, since = (opening(i) if opening(i) in score else best), 0, 0
             elif best != current and score[best] > 1.5 * score[current]:
                 better += 1
-                if better >= SWITCH_AFTER and since >= STAY_AT_LEAST:
+                # Far more worth watching (a close-up of the hero behind a passer-by) wins sooner.
+                if (better >= SWITCH_AFTER and since >= STAY_AT_LEAST) or \
+                        (better >= 2 and score[best] > 2.5 * score[current]):
                     current, better, since = best, 0, 0
             else:
                 better = 0
@@ -699,7 +931,11 @@ def _weights(shot: list[Look], people: bool = False) -> dict[int, float]:
 # shot), and in wide shots of people it is a gentle one, never so far that the picture turns soft.
 # The window moves in whole pixels (not pairs of them), so slow pans don't judder.
 
-CAMERA_RATE = 30      # camera positions per second (at most; fewer for slower videos)
+CAMERA_RATE = 60      # camera positions per second: one for each frame, up to 60 a second
+# A pan faster than this many windows a second judders at 24 frames a second (the
+# cinematographers' rule: something should take seconds to cross the frame); faster videos
+# show motion more smoothly, so the limit grows with the frame rate.
+PAN_AT_24 = 0.6
 FACE_SHARE = 0.2      # zoom until the main face is about this much of the picture's height
 MAX_ZOOM = 1.5
 LEAD_ROOM = 0.12      # a face turned fully to one side sits this much of the window off the middle
@@ -750,15 +986,36 @@ def _faces_aim(lk: Look, fw: float, fh: float, zmax: float, main=None):
     zoom = min(zoom, fw / max((right - left) * 1.6, 1e-3))   # …with room around the whole group
     zoom = min(max(zoom, 1.0), zmax)
     x = (left + right) / 2
+    keep = (left, right)
     if len(group) == 1:
         vels = lk.vels if len(lk.vels) == len(lk.faces) else [0.0] * len(lk.faces)
         x += _room(turns[lead], vels[lead], fw / zoom)
+        # Their body stays in the picture too, not just the face: as much of it as fits.
+        body = _body_of(lk, biggest)
+        if body is not None:
+            for share in (1.0, 0.7, 0.4):
+                a = body[0] + body[2] * (1 - share) / 2
+                b = body[0] + body[2] * (1 + share) / 2
+                a, b = min(a, left), max(b, right)
+                if b - a <= 0.95 * fw / zoom:
+                    keep = (a, b)
+                    break
     # No face cut in half by the edge: each is wholly in or wholly out.
-    x = _uncut(x, fw / zoom, [(f[0], f[0] + f[2]) for f in lk.faces], (left, right))
+    x = _uncut(x, fw / zoom, [(f[0], f[0] + f[2]) for f in lk.faces], keep)
     # Faces sit a little above the middle, with room for the shoulders below.
     y = (top + bottom) / 2 + 0.12 * fh / zoom
     y = _uncut(y, fh / zoom, [(f[1], f[1] + f[3]) for f in lk.faces], (top, bottom))
     return x, y, zoom, left, right
+
+
+def _body_of(lk: Look, face):
+    """The person whose body this face is on (the smallest box around it), or where it must be."""
+    fx, fy = face[0] + face[2] / 2, face[1] + face[3] / 2
+    around = [b for b in lk.people if b[0] <= fx <= b[0] + b[2] and b[1] <= fy <= b[1] + b[3] * 0.5]
+    if around:
+        return min(around, key=lambda b: b[2] * b[3])
+    # Not found: shoulders and body below the face, about three faces across.
+    return (fx - 1.5 * face[2], face[1], 3 * face[2], min(1 - face[1], BODY * face[3]))
 
 
 def _room(turn: float, vel: float, ww: float) -> float:
@@ -796,6 +1053,33 @@ def _uncut(c: float, size: float, spans: list[tuple[float, float]], keep: tuple[
 
 
 PERSON_SHARE = 0.85   # zoom until the person is about this much of the picture's height
+MIN_PERSON = 0.25     # a person shorter than this much of the picture doesn't lead the shot
+BODY = 6.5            # a person is about this many faces tall
+# How much each sign of the lead counts in choosing whom to follow (see _leads), tuned on
+# hand-marked leads of a dance number: dancers near the camera are big, blurred and moving; the
+# lead is sharp, dressed apart from the chorus and placed by the director.
+W_FOCUS = 0.8         # being in focus
+W_WEAR = 1.2          # being dressed unlike the others
+W_ACT = 0.5           # moving the most (a person; a face talking or singing counts fully)
+HEADLESS = 0.5        # head cut off by the top of the picture
+TINY_FACE = 0.045     # a face narrower than this (of the picture) is someone far away
+
+
+def _bigger_person(lk: Look, face_lead, person_lead) -> bool:
+    """A big person whose face can't be seen (in profile, under a hat, turned away) is what the
+    shot is about, rather than a small face somewhere else in it."""
+    if not lk.faces or not lk.people:
+        return False
+    fids = lk.ids if len(lk.ids) == len(lk.faces) else [None] * len(lk.faces)
+    face = lk.faces[fids.index(face_lead)] if face_lead in fids else max(lk.faces, key=lambda f: f[2] * f[3])
+    pids = lk.people_ids if len(lk.people_ids) == len(lk.people) else [None] * len(lk.people)
+    person = lk.people[pids.index(person_lead)] if person_lead in pids else max(lk.people, key=lambda b: b[2] * b[3])
+    if face[2] < TINY_FACE and person[3] >= MIN_PERSON:
+        return True   # a face this small can't lead a shot: frame the whole person instead
+    fx, fy = face[0] + face[2] / 2, face[1] + face[3] / 2
+    if person[0] <= fx <= person[0] + person[2] and person[1] <= fy <= person[1] + person[3]:
+        return False  # the face is that person's
+    return person[3] >= MIN_PERSON and person[3] > 1.5 * min(1.0, face[3] * BODY)
 
 
 def _person_target(lk: Look, fw: float, fh: float, zmax: float, main=None):
@@ -807,11 +1091,12 @@ def _person_target(lk: Look, fw: float, fh: float, zmax: float, main=None):
 def _person_aim(lk: Look, fw: float, fh: float, zmax: float, main=None):
     """As _faces_aim, for the person this look is about, when no face can be seen. The window
     keeps the head in, near the top, rather than the middle of the body."""
-    if not lk.people:
+    big = [j for j, b in enumerate(lk.people) if b[3] >= MIN_PERSON]
+    if not big:  # only far-away figures: the shot isn't about any one of them
         return None
     ids = lk.people_ids if len(lk.people_ids) == len(lk.people) else [None] * len(lk.people)
-    lead = ids.index(main) if main is not None and main in ids else \
-        max(range(len(lk.people)), key=lambda j: lk.people[j][2] * lk.people[j][3])
+    lead = ids.index(main) if main is not None and main in ids and ids.index(main) in big else \
+        max(big, key=lambda j: lk.people[j][2] * lk.people[j][3])
     x, y, w, h = lk.people[lead]
     zoom = PERSON_SHARE * fh / max(h, 1e-3)              # the person fills about PERSON_SHARE…
     zoom = min(zoom, fw / max(w * 1.3, 1e-3))            # …with room either side
@@ -832,24 +1117,37 @@ def _steady(values: list[float], span: int) -> list[float]:
         return list(values)
     half, out = span // 2, []
     for i in range(len(values)):
-        win = sorted(values[max(0, i - half):i + half + 1])
+        r = min(half, i, len(values) - 1 - i)  # as many either side: a steady move isn't held back at the ends
+        win = sorted(values[i - r:i + r + 1])
         out.append(win[len(win) // 2])
     return out
 
 
-def _hold(targets: list[float], dead, confirm: int, rest: int = 0) -> list[float]:
+def _hold(targets: list[float], dead, confirm: int, rest: int = 0, must=None) -> list[float]:
     """Stay put while the target is within `dead` of where the camera is; when it has been
     outside for `confirm` looks in a row, move to where it is heading. After a move, stay put for
     at least `rest` looks, so the camera never keeps re-framing. `dead` may differ look by look
-    (a list): a closer window must follow more closely."""
+    (a list): a closer window must follow more closely. Further than `must` (a list), the
+    subject would be cut: the camera moves at once, rest or no rest."""
     deads = dead if isinstance(dead, list) else [dead] * len(targets)
     ordered = sorted(targets[:SAMPLE_FPS])
     goal = ordered[len(ordered) // 2]
     out, outside, since = [], 0, rest
+    span = SAMPLE_FPS * 4 // 5
     for i, t in enumerate(targets):
         outside = outside + 1 if abs(t - goal) > deads[i] else 0
         since += 1
-        if outside >= confirm and since >= rest:
+        # Someone moving steadily one way (walking, dancing across, a car): the camera pans
+        # along with them, as an operator would, instead of waiting and then lurching after.
+        past = targets[max(0, i - span):i + 1]
+        steps = [b - a for a, b in zip(past, past[1:])]
+        steady = (len(steps) >= span and abs(past[-1] - past[0]) > deads[i] * 0.6
+                  and sum(1 for d in steps if d * (past[-1] - past[0]) > 0) >= 0.75 * len(steps))
+        if steady and (abs(t - goal) > deads[i] * 0.5 or since <= 1):
+            goal, outside, since = t, 0, 0
+        elif must is not None and abs(t - goal) > must[i]:
+            goal, outside, since = t, 0, 0
+        elif outside >= confirm and since >= rest:
             ahead = sorted(targets[i:i + SAMPLE_FPS])
             goal, outside, since = ahead[len(ahead) // 2], 0, 0
         out.append(goal)
@@ -877,6 +1175,23 @@ def _glide(values: list[float], omega: float, dt: float) -> list[float]:
     return run(run(values)[::-1])[::-1]
 
 
+def _limit(values: list[float], speed: float, dt: float) -> list[float]:
+    """The path with no move faster than `speed` a second, eased: where the glide would go too
+    fast the camera trails it a little and catches up as it slows, both ways in time so it is
+    never late into a move."""
+    if len(values) < 3 or speed <= 0:
+        return list(values)
+    step = speed * dt
+
+    def run(seq):
+        out = [seq[0]]
+        for v in seq[1:]:
+            out.append(out[-1] + max(-step, min(step, v - out[-1])))
+        return out
+    fwd, back = run(values), run(values[::-1])[::-1]
+    return [(a + b) / 2 for a, b in zip(fwd, back)]
+
+
 def _fill_gaps(values: list):
     """Where a face was missed for a moment, use the faces either side of it."""
     known = [i for i, v in enumerate(values) if v is not None]
@@ -896,9 +1211,11 @@ def _fill_gaps(values: list):
 
 
 def max_zoom(video: Video, aspect: str, short: int = SHORT_SIDE) -> float:
+    """How far in the camera may go before the picture turns soft: never so far that the window
+    is less than SHARPNESS of the output; a window already scaled up gets no zoom at all."""
     cw, ch = crop_size(video, aspect)
-    ow, oh = output_size(video, aspect, short)
-    return max(1.0, min(MAX_ZOOM, min(cw, ch) / (min(ow, oh) * SHARPNESS)))
+    native = min(min(cw, ch), short)
+    return max(1.0, min(MAX_ZOOM, min(cw, ch) / (native * SHARPNESS)))
 
 
 def camera(looks: list[Look], video: Video, aspect: str, short: int = SHORT_SIDE) -> list[Shot]:
@@ -917,8 +1234,11 @@ def camera(looks: list[Look], video: Video, aspect: str, short: int = SHORT_SIDE
     path: list[Shot] = []
     for n, shot in enumerate(shots):
         leads, people_leads = _leads(shot), _leads(shot, people=True)
-        faces = [_faces_aim(lk, fw, fh, zmax, lead) or _person_aim(lk, fw, fh, zmax, person)
+        faces = [(_person_aim(lk, fw, fh, zmax, person) if _bigger_person(lk, lead, person) else None)
+                 or _faces_aim(lk, fw, fh, zmax, lead) or _person_aim(lk, fw, fh, zmax, person)
                  for lk, lead, person in zip(shot, leads, people_leads)]
+        if not any(faces):  # only far-away figures: the middle of them, weighted by size
+            faces = [_crowd_aim(lk) for lk in shot]
         if any(faces):
             targets = _fill_gaps(faces)  # faces (or, where none can be seen, people) lead the shot
         else:
@@ -928,9 +1248,13 @@ def camera(looks: list[Look], video: Video, aspect: str, short: int = SHORT_SIDE
         zs = _hold(_steady([math.log(t[2]) for t in targets], 2 * SAMPLE_FPS), dead=math.log(1.2),
                    confirm=SAMPLE_FPS, rest=2 * SAMPLE_FPS)
         span = SAMPLE_FPS if any(faces) else 2 * SAMPLE_FPS  # the action flickers more than faces
-        rest = int(1.5 * SAMPLE_FPS)
-        xs = _hold(_steady([t[0] for t in targets], span), confirm=SAMPLE_FPS // 2 + 1, rest=rest,
-                   dead=[(0.14 if any(faces) else 0.16) * fw / math.exp(z) for z in zs])
+        rest = int(FOLLOW_REST * SAMPLE_FPS)
+        # The window may rest off-centre only by as much room as there is around whom it
+        # follows: a close-up that nearly fills it is followed exactly, never clipped.
+        slack = [max(0.004, (fw / math.exp(z) - (t[4] - t[3])) / 2 - 0.01) for z, t in zip(zs, targets)]
+        xs = _hold(_steady([t[0] for t in targets], span), confirm=FOLLOW_CONFIRM, rest=rest,
+                   dead=[min((FOLLOW_DEAD if any(faces) else 0.16) * fw / math.exp(z), room)
+                         for z, room in zip(zs, slack)], must=slack if any(faces) else None)
         ys = _hold(_steady([t[1] for t in targets], span), confirm=SAMPLE_FPS // 2 + 1, rest=rest,
                    dead=[(0.1 if any(faces) else 0.16) * fh / math.exp(z) for z in zs])
         if any(faces):  # where the camera holds still, still no face cut in half
@@ -938,25 +1262,36 @@ def camera(looks: list[Look], video: Video, aspect: str, short: int = SHORT_SIDE
                          [(b[0], b[0] + b[2]) for b in lk.people], (t[3], t[4]))
                   for x, z, lk, t in zip(xs, zs, shot, targets)]
             # …settled the same way, so the camera doesn't twitch between two places.
-            xs = _hold(_steady(xs, 2 * SAMPLE_FPS), confirm=SAMPLE_FPS // 2 + 1, rest=rest,
-                       dead=[0.05 * fw / math.exp(z) for z in zs])
+            xs = _hold(_steady(xs, 2 * SAMPLE_FPS), confirm=FOLLOW_CONFIRM, rest=rest,
+                       dead=[min(0.05 * fw / math.exp(z), room) for z, room in zip(zs, slack)], must=slack)
         # Where the camera would travel far (now it follows someone across the picture), cut to
         # them, as an editor would, instead of a long sweep over everything in between.
-        breaks = [i for i in range(1, len(xs)) if abs(xs[i] - xs[i - 1]) > CUT_AWAY * fw]
+        # Only where whom it follows jumps (someone else, far away), never where the camera just
+        # catches up with someone moving steadily: that is a pan.
+        breaks = [i for i in range(1, len(xs)) if abs(xs[i] - xs[i - 1]) > CUT_AWAY * fw
+                  and abs(targets[i][0] - targets[i - 1][0]) > CUT_AWAY * fw]
         # From looks (5 a second) to camera positions (up to 30 a second), then glide.
-        t0 = shot[0].t
-        t1 = shots[n + 1][0].t if n + 1 < len(shots) else shot[-1].t + 1 / SAMPLE_FPS
+        t0 = shot[0].cut_at if shot[0].cut_at is not None else shot[0].t
+        nxt = shots[n + 1][0] if n + 1 < len(shots) else None
+        t1 = (nxt.cut_at if nxt.cut_at is not None else nxt.t) if nxt else shot[-1].t + 1 / SAMPLE_FPS
         times = [t0 + k / rate for k in range(max(1, round((t1 - t0) * rate)))]
-        at = lambda seq, t: seq[min(len(seq) - 1, int((t - t0) * SAMPLE_FPS))]  # noqa: E731
+        s0 = shot[0].t
+        def at(seq, t):  # between looks, in proportion: each frame its own place, no steps
+            u = min(max((t - s0) * SAMPLE_FPS, 0.0), len(seq) - 1.0)
+            k = min(int(u), len(seq) - 2) if len(seq) > 1 else 0
+            return seq[k] if len(seq) == 1 else seq[k] + (u - k) * (seq[k + 1] - seq[k])
         dt = 1 / rate
-        # Slow springs: a move across the window takes about a second and a half.
-        part = [sum(1 for b in breaks if b <= int((t - t0) * SAMPLE_FPS)) for t in times]
+        # The camera's pace follows the edit: in a long take it glides (a move across the window
+        # takes about a second and a half); in a shot of a second or less it must settle in time.
+        pace = min(2.5, max(1.0, 1.6 / max(t1 - t0, 0.3)))
+        pan_limit = PAN_AT_24 * max(24.0, min(60.0, video.fps)) / 24 * fw
+        part = [sum(1 for b in breaks if b <= int((t - s0) * SAMPLE_FPS)) for t in times]
         gx, gy, gz = [], [], []
         for k in range(len(breaks) + 1):
             ts = [t for t, p in zip(times, part) if p == k]
-            gx += _glide([at(xs, t) for t in ts], 2.4, dt)
-            gy += _glide([at(ys, t) for t in ts], 2.0, dt)
-            pz = _glide([at(zs, t) for t in ts], 1.2, dt)  # zooming is gentler still
+            gx += _limit(_glide([at(xs, t) for t in ts], 2.4 * pace, dt), pan_limit / math.exp(at(zs, ts[0]) if ts else 0), dt)
+            gy += _limit(_glide([at(ys, t) for t in ts], 2.0 * pace, dt), pan_limit * fh / fw, dt)
+            pz = _glide([at(zs, t) for t in ts], 1.2 * pace, dt)  # zooming is gentler still
             if any(faces) and ts and ts[-1] - ts[0] >= PUSH_AFTER:
                 # A slow push in, like a camera on a dolly creeping closer: eased in and out,
                 # a few percent over the whole stretch, never past what stays sharp.
@@ -964,15 +1299,231 @@ def camera(looks: list[Look], video: Video, aspect: str, short: int = SHORT_SIDE
                 pz = [min(z + math.log(PUSH_IN) * _ease((t - ts[0]) / span_t), math.log(zmax))
                       if z < math.log(zmax) else z for z, t in zip(pz, ts)]
             gz += pz
-        for t, x, y, lz in zip(times, gx, gy, gz):
+        sizes = []
+        for lz in gz:
             z = min(max(math.exp(lz), 1.0), zmax)
             h = max(2, int(round(ch / z / 2)) * 2)
-            w = min(cw, max(2, int(round(h * cw / ch / 2)) * 2))
+            sizes.append((min(cw, max(2, int(round(h * cw / ch / 2)) * 2)), h))
+        # Last, frame by frame: no face cut by the window's edges, even while the camera glides
+        # or zooms between places where it rests (see _guard).
+        gx, wide = _guard(gx, [w / pw for w, _ in sizes], times, shot, s0, targets if any(faces) else None,
+                          dt, widest=cw / pw)
+        sizes = [(w, h) if abs(nw * pw - w) < 1 else
+                 (min(cw, int(round(nw * pw / 2)) * 2), min(ch, int(round(nw * pw * ch / cw / 2)) * 2))
+                 for (w, h), nw in zip(sizes, wide)]
+        for t, x, y, (w, h) in zip(times, gx, gy, sizes):
             ww, wh = w / pw, h / ph
             left = px + min(max(x - ww / 2, 0.0), 1 - ww) * pw
             top = py + min(max(y - wh / 2, 0.0), 1 - wh) * ph
             path.append(Shot(round(t, 4), int(round(left)), int(round(top)), w, h))
     return path
+
+
+GUARD_FACE = 0.025    # faces at least this wide (of the picture) are never cut by the window
+GUARD_SPEED = 1.5     # …by nudges no faster than this many windows a second
+GUARD_GAP = 0.01      # …and with at least this much air (of the picture) between a face and an edge
+
+
+def _guard(xs: list[float], widths: list[float], times: list[float], shot: list[Look], s0: float,
+           targets, dt: float, widest: float | None = None):
+    """The window's middle, frame by frame, moved as little as needed so that no face (of those
+    seen in the looks either side of the frame) is cut by its left or right edge, and the one it
+    follows (targets' keep span) stays in. Then smoothed a little and checked again, so a nudge
+    is never a twitch."""
+    def faces_at(t):
+        u = min(max((t - s0) * SAMPLE_FPS, 0.0), len(shot) - 1.0)
+        k = min(int(u), len(shot) - 1)
+        a, b = shot[k], shot[k + 1] if k + 1 < len(shot) else shot[k]
+        f_ = u - k
+        later = dict(zip(b.ids, b.faces)) if len(b.ids) == len(b.faces) else {}
+        ids = a.ids if len(a.ids) == len(a.faces) else [None] * len(a.faces)
+        seen = []
+        for tid, f in zip(ids, a.faces):  # each face where it is at this frame, between looks
+            g = later.get(tid) if tid is not None else None
+            if g is None:
+                seen.append(f)
+                continue
+            at = [p + f_ * (q - p) for p, q in zip(f[:4], g[:4])]
+            # A fast face is given the room it moves in a frame either side: whole at every
+            # moment of the frame, not only at its middle.
+            moves = abs(g[0] - f[0]) * SAMPLE_FPS * dt
+            seen.append((at[0] - moves, at[1], at[2] + 2 * moves, at[3]))
+        seen += [g for tid, g in later.items() if tid not in ids and f_ > 0.5]  # coming into view
+        # The main faces: the lead and anyone about as big. Extras far behind may be cut; in a
+        # crowd no window could miss them all.
+        top = max((f[2] for f in seen), default=0.0)
+        spans = [(f[0], f[0] + f[2]) for f in seen if f[2] >= GUARD_FACE and f[2] >= 0.5 * top]
+        if targets is not None:
+            u = min(max((t - s0) * SAMPLE_FPS, 0.0), len(targets) - 1.0)
+            j = min(int(u), len(targets) - 1)
+            n = targets[min(j + 1, len(targets) - 1)]
+            keep = (targets[j][3] + (u - j) * (n[3] - targets[j][3]), targets[j][4] + (u - j) * (n[4] - targets[j][4]))
+        else:
+            keep = None
+        return spans, keep
+
+    def room(t, ww, near, strict=False):
+        """Where the window's middle may be at time t: the stretch (lo, hi) near `near` where it
+        cuts no main face and holds the one it follows; None if there is nowhere."""
+        spans, keep = faces_at(t)
+        if keep is not None and targets is not None:
+            # Whom it follows changing (one lead to another): that move is the camera's own
+            # choice, not something to chase: only the faces are guarded then.
+            u = min(max((t - s0) * SAMPLE_FPS, 0.0), len(targets) - 1.0)
+            j = min(int(u), len(targets) - 2) if len(targets) > 1 else 0
+            if len(targets) > 1:
+                p, q = targets[j], targets[j + 1]
+                if abs((q[3] + q[4]) - (p[3] + p[4])) / 2 * SAMPLE_FPS > GUARD_SPEED * ww:
+                    keep = None
+        lo, hi = ww / 2, 1 - ww / 2
+        if hi < lo:
+            return 0.5, 0.5
+        bounds = [(lo, hi)]
+        if keep is not None:
+            mid = (keep[0] + keep[1]) / 2
+            # Never off the lead: at the least the window holds the middle of whom it follows.
+            bounds = [(max(lo, mid - ww / 2 + 0.05 * ww), min(hi, mid + ww / 2 - 0.05 * ww))]
+            if keep[1] - keep[0] <= ww - 0.002:
+                for gap in (GUARD_GAP, 0.006, 0.0):  # all of them, with air if there is room
+                    a, b = max(lo, keep[1] - ww / 2 + gap), min(hi, keep[0] + ww / 2 - gap)
+                    if a <= b:
+                        bounds.insert(0, (a, b))
+                        break
+        # Middles that would put an edge across a face are ruled out; what is left is a few
+        # stretches: the one nearest where the camera is going. If the room kept around the
+        # lead and whole faces can't both be had, the faces win, but the lead stays in.
+        for lo, hi in bounds:
+            if lo > hi:
+                continue
+            for gap in (GUARD_GAP, 0.006, 0.0):
+                free = _free(lo, hi, spans, ww, gap)
+                if free:
+                    return min(free, key=lambda r: 0.0 if r[0] <= near <= r[1] else min(abs(near - r[0]), abs(near - r[1])))
+        if keep is not None and not strict:  # nothing keeps every face whole without leaving the lead: stay on it
+            m = min(max((keep[0] + keep[1]) / 2, ww / 2), 1 - ww / 2)
+            return m, m
+        return None
+
+    # Where the camera jumps on purpose (to someone else, see CUT_AWAY), each side is guarded
+    # on its own: nothing drags the frames before a jump towards the faces after it.
+    starts = [0] + [i for i in range(1, len(xs)) if abs(xs[i] - xs[i - 1]) > 0.25 * widths[i]] + [len(xs)]
+    if widest is not None:
+        widths = _widen(xs, widths, times, room, dt, widest, starts)
+    out: list[float] = []
+    for a, b in zip(starts, starts[1:]):
+        out += _corridor(xs[a:b], widths[a:b], times[a:b], room, dt)
+    return out if widest is None else (out, widths)
+
+
+def _widen(xs, widths, times, room, dt, widest, starts):
+    """Where the window, zoomed in, has nowhere to be without cutting a face (dancers side by
+    side), it zooms out just enough to hold them, if it can: eased in before and out after, so
+    the zoom breathes rather than jumps."""
+    need = []
+    for x, ww, t in zip(xs, widths, times):
+        k = 1.0
+        if room(t, ww, x, True) is None:
+            for k in [1 + 0.04 * i for i in range(1, 60)]:
+                if ww * k >= widest or room(t, min(ww * k, widest), x, True) is not None:
+                    break
+        need.append(min(k, widest / ww))
+    if all(k == 1.0 for k in need):
+        return widths
+    reach = max(1, int(round(0.5 / dt)))
+    out = []
+    for i in range(len(need)):
+        k = 1.0
+        for j in range(max(0, i - reach), min(len(need), i + reach + 1)):
+            if need[j] > 1.0:
+                k = max(k, 1 + (need[j] - 1) * _ease(1 - abs(i - j) / (reach + 1)))
+        out.append(k)
+    # Within each stretch the zoom eases (never below what is needed); jumps stay jumps.
+    smooth = []
+    for a, b in zip(starts, starts[1:]):
+        part = _glide(out[a:b], 6.0, dt)
+        smooth += [max(p, q) for p, q in zip(part, out[a:b])]
+    return [min(widest, ww * k) for ww, k in zip(widths, smooth)]
+
+
+def _free(lo: float, hi: float, spans, ww: float, gap: float) -> list[tuple[float, float]]:
+    """The stretches of lo…hi where a window `ww` wide, centred there, has no edge across any of
+    `spans` (with `gap` of air)."""
+    # Faces overlapping one another (cheek to cheek) are one subject: in or out together.
+    merged: list[list[float]] = []
+    for a, b in sorted(spans):
+        if merged and a < merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    banned = []
+    for a, b in merged:
+        # The picture's own edge can't cut a face already cut by it: no air needed there.
+        banned.append((a + ww / 2 - (gap if a > 0.001 else -1e-6), b + ww / 2 + gap))
+        banned.append((a - ww / 2 - gap, b - ww / 2 + (gap if b < 0.999 else -1e-6)))
+    banned.sort()
+    free, at = [], lo
+    for a, b in banned:
+        if b <= at:
+            continue
+        if a > at:
+            free.append((at, min(a, hi)))
+        at = max(at, b)
+        if at >= hi:
+            break
+    if at < hi:
+        free.append((at, hi))
+    return [(a, b) for a, b in free if b >= a]
+
+
+def _corridor(xs, widths, times, room, dt):
+    """The path nearest `xs` that stays, frame by frame, where `room` allows, never moving faster
+    than GUARD_SPEED windows a second: looking ahead (a backward pass), so the camera starts
+    moving before a face arrives at its edge rather than snapping when it does."""
+    n = len(xs)
+    if n == 0:
+        return []
+    steps = [GUARD_SPEED * w * dt for w in widths]
+    rooms: list = []
+    for x, ww, t in zip(xs, widths, times):
+        r = room(t, ww, x if not rooms or rooms[-1] is None else min(max(x, rooms[-1][0]), rooms[-1][1]))
+        rooms.append(r)
+    # Backward: from each frame, where it may be so that the frames after can still be kept.
+    reach: list = [None] * n
+    for i in range(n - 1, -1, -1):
+        r = rooms[i]
+        if r is None:
+            reach[i] = None
+            continue
+        if i + 1 < n and reach[i + 1] is not None:
+            lo, hi = max(r[0], reach[i + 1][0] - steps[i]), min(r[1], reach[i + 1][1] + steps[i])
+            reach[i] = (lo, hi) if lo <= hi else r   # can't keep both: this frame first
+        else:
+            reach[i] = r
+    # Forward: as near the planned path as allowed, at a camera's speed.
+    out = []
+    for i, x in enumerate(xs):
+        r = reach[i]
+        if out:
+            lo, hi = out[-1] - steps[i], out[-1] + steps[i]
+            if r is not None and max(lo, r[0]) <= min(hi, r[1]):
+                lo, hi = max(lo, r[0]), min(hi, r[1])
+            elif r is not None:
+                lo, hi = r            # nowhere reachable in time: the faces come first
+        else:
+            lo, hi = r if r is not None else (x, x)
+        out.append(min(max(x, lo), hi))
+    return out
+
+
+def _crowd_aim(lk: Look):
+    """(x, y, 1, x, x) at the middle of the people in a look where none is big enough to lead
+    (dancers far away), the bigger counting more; None without people."""
+    if not lk.people:
+        return None
+    weight = [b[2] * b[3] for b in lk.people]
+    x = sum((b[0] + b[2] / 2) * wt for b, wt in zip(lk.people, weight)) / sum(weight)
+    y = sum((b[1] + b[3] / 2) * wt for b, wt in zip(lk.people, weight)) / sum(weight)
+    return x, y, 1.0, x, x
 
 
 # ----------------------------------------------------------------- making the file
@@ -1024,7 +1575,10 @@ FITS = {"follow": "Follow the subject", "blur": "Whole picture, blurred sides"}
 QUALITIES = {"high": ("High · 1080p", 1080, 18), "best": ("Best · up to 4K", 2160, 16),
              "small": ("Smaller file · 720p", 720, 22)}
 # How good a copy of a linked video to download first, for each quality.
-SOURCE = {"high": {"mode": "balanced"}, "best": {"mode": "original"}, "small": {"mode": "balanced", "max_height": 720}}
+# A 9:16 slice of a wide video is a third of its width: a 1080 across slice needs a 4K video
+# (2160 tall), and a 720 one needs 1440p. Wide copies of wide videos just come out smaller.
+SOURCE = {"high": {"mode": "balanced", "max_height": 2160}, "best": {"mode": "original"},
+          "small": {"mode": "balanced", "max_height": 1440}}
 _LOUD = "I=-14:TP=-1.5:LRA=11"
 _CLEAN = "highpass=f=70,afftdn=nr=10:nf=-45:tn=1"
 
@@ -1074,8 +1628,7 @@ def fill_size(video: Video, aspect: str, short: int = SHORT_SIDE) -> tuple[int, 
         w, h = pw, pw * ah / aw
     else:
         w, h = ph * aw / ah, ph
-    scale = min(1.0, short / min(w, h))
-    return int(w * scale) // 2 * 2, int(h * scale) // 2 * 2
+    return _sized(w, h, aspect, short)
 
 
 def _fill_graph(video: Video, aspect: str, short: int = SHORT_SIDE) -> str:

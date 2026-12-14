@@ -1353,10 +1353,12 @@ def _video(w, h, content=(0.0, 0.0, 1.0, 1.0)):
     return Video(Path("v.mp4"), w, h, 10.0, 30.0, "aac", content)
 
 
-def test_framing_shapes_fit_the_picture_and_stay_at_most_1080():
+def test_framing_shapes_fit_the_picture_and_are_made_the_apps_size():
     from o3in import reframe
     wide = _video(1920, 1080)
-    assert reframe.crop_size(wide, "9:16") == (606, 1080) and reframe.output_size(wide, "9:16") == (606, 1080)
+    # A 9:16 slice of a 1080p video is 606 across: scaled up to the 1080x1920 the apps show.
+    assert reframe.crop_size(wide, "9:16") == (606, 1080) and reframe.output_size(wide, "9:16") == (1080, 1920)
+    assert reframe.output_size(_video(640, 360), "9:16") == (404, 718)  # never more than twice as big
     assert reframe.crop_size(wide, "1:1") == (1080, 1080) and reframe.crop_size(wide, "4:5") == (864, 1080)
     assert reframe.fits_already(wide, "16:9") and not reframe.fits_already(wide, "9:16")
     tall_4k = _video(2160, 3840)
@@ -1471,7 +1473,7 @@ def test_framing_person_finder_is_bundled():
     import numpy as np
     assert reframe.PERSON_MODEL.exists() and reframe.PERSON_MODEL.stat().st_size > 3_000_000
     find = reframe._person_finder()
-    assert find is not None and find(np.zeros((360, 640, 3), dtype=np.uint8)) == []
+    assert find is not None and find(np.zeros((360, 640, 3), dtype=np.uint8)) == ([], False)
     assert reframe.face_finder_name() == "YuNet faces, NanoDet people"
 
 
@@ -1529,6 +1531,65 @@ def test_framing_tells_the_camera_panning_from_the_subject_moving(tmp_path):
     assert -0.04 < pans[len(pans) // 2] < -0.02  # the picture slides left: 100 px a second, 20 a look
 
 
+def test_framing_two_leads_too_far_apart_are_never_half_in():
+    from o3in.reframe import Look, camera
+    v = _video(1920, 1080, (0.0, 0.128, 1.0, 0.872))
+    # One at each edge: the camera follows one, the other is wholly out, never cut.
+    apart = [Look(i / 5, faces=[(0.05, 0.25, 0.08, 0.2), (0.85, 0.25, 0.08, 0.2)], cut=i == 0) for i in range(15)]
+    far = camera(apart, v, "9:16")
+    for a, b in ((0.05 * 1920, 0.13 * 1920), (0.85 * 1920, 0.93 * 1920)):
+        assert all((s.x <= a and s.x + s.w >= b) or s.x >= b or s.x + s.w <= a for s in far)
+    assert all(abs(s.h / s.w - 16 / 9) < 0.02 for s in far)   # always the one vertical 9:16 window
+
+
+def test_framing_a_big_person_beats_a_tiny_face_elsewhere():
+    from o3in.reframe import Look, _bigger_person, _sure_enough
+    lk = Look(0, faces=[(0.1, 0.4, 0.02, 0.04)], people=[(0.5, 0.05, 0.25, 0.9)], ids=[0], people_ids=[0])
+    assert _bigger_person(lk, 0, 0)
+    lk.faces = [(0.55, 0.1, 0.08, 0.15)]  # the face is that person's own
+    assert not _bigger_person(lk, 0, 0)
+    assert not _sure_enough(0.02, 0.8) and _sure_enough(0.02, 0.9)   # tiny faces: very sure only
+    assert _sure_enough(0.2, 0.56) and not _sure_enough(0.06, 0.6)   # big close-ups: less sure is fine
+
+
+def test_framing_finds_cuts_to_the_frame_and_not_at_fast_pans(tmp_path):
+    import numpy as np
+    from o3in.reframe import CUT_SIZE, Look, _cuts, _place_cuts
+    w, h = CUT_SIZE
+    rng = np.random.default_rng(1)
+    scene_a = np.kron(rng.integers(0, 255, (h // 2, (w + 40) // 2)), np.ones((2, 2))).astype(np.uint8)
+    scene_b = np.kron(rng.integers(0, 255, (h // 2, w // 2)), np.ones((2, 2))).astype(np.uint8)
+    frames = [scene_a[:, 4 * i:4 * i + w] for i in range(10)]   # a whip-pan: 4 px a frame
+    frames += [scene_b] * 15                                   # then a cut, at frame 10
+    path = tmp_path / "every.gray"
+    np.stack(frames).tofile(path)
+    cuts = _cuts(path, 25.0)
+    assert cuts == [0.4]
+    looks = [Look(i / 5, cut=i in (0, 1, 3)) for i in range(5)]  # look 1 only seemed to be a cut
+    _place_cuts(looks, cuts)
+    assert [lk.cut for lk in looks] == [True, False, False, False, False] or [lk.cut for lk in looks][2]
+    assert looks[2].cut and looks[2].cut_at == 0.4 and not looks[1].cut and not looks[3].cut
+
+
+def test_framing_pans_smoothly_at_the_videos_own_frame_rate():
+    from o3in.reframe import Look, Video, _limit, camera
+    # Never faster than the limit, and still arriving.
+    path = _limit([0.0] * 10 + [1.0] * 40, speed=0.5, dt=0.1)
+    assert max(abs(b - a) for a, b in zip(path, path[1:])) <= 0.05 + 1e-9 and path[-1] == 1.0
+    # A 60 fps video gets a place for each frame, moving a little each frame, never in steps.
+    v = Video(Path("x.mp4"), 1920, 1080, 4.0, 60.0, "aac")
+    looks = [Look(i / 5, faces=[(0.2 + 0.03 * i, 0.3, 0.06, 0.12)], cut=i == 0) for i in range(20)]
+    moves = camera(looks, v, "9:16")
+    assert len(moves) == 240
+    xs = [m.x for m in moves]
+    assert max(abs(b - a) for a, b in zip(xs, xs[1:])) <= 12   # a pan along, no jumps
+    assert moves[-1].x <= 0.77 * 1920 and moves[-1].x + moves[-1].w >= 0.83 * 1920 - 1  # she's still in
+    # A one-second shot: the camera still gets where it's going before the cut.
+    short = [Look(i / 5, faces=[(0.7, 0.3, 0.06, 0.12)], cut=i == 0) for i in range(5)]
+    first = camera(short, v, "9:16")
+    assert abs((first[-1].x + first[-1].w / 2) / 1920 - 0.73) < 0.1
+
+
 def test_framing_moves_are_written_for_ffmpeg():
     from o3in.reframe import Shot, _commands
     text = _commands([Shot(0.0, 0, 0, 606, 1080), Shot(0.033, 0, 0, 606, 1080), Shot(0.067, 4, 0, 606, 1080),
@@ -1557,7 +1618,7 @@ def test_framing_a_real_video_follows_the_moving_subject(tmp_path):
     made, notes = reframe.reframe(src, ["9:16", "16:9"], progress=seen.append)
     assert [m.name for m in made] == ["box (9x16).mp4"] and "already 16:9" in notes[-1]
     out = reframe.probe(made[0])
-    assert (out.width, out.height, out.audio) == (202, 360, "aac") and seen == sorted(seen) and src.exists()
+    assert (out.width, out.height, out.audio) == (404, 718, "aac") and seen == sorted(seen) and src.exists()
 
 
 def test_queue_frames_saved_videos_and_files_on_this_computer(tmp_path, monkeypatch):
@@ -1614,11 +1675,11 @@ def test_framing_sound_options_measure_then_change_loudness_steadily():
     assert _audio_args(v, "clean", m) == []
 
 
-def test_blurred_fill_keeps_the_whole_picture_at_its_own_size():
+def test_blurred_fill_keeps_the_whole_picture_and_is_the_apps_size():
     from o3in.reframe import _fill_graph, fill_size
     assert fill_size(_video(1920, 1080), "9:16") == (1080, 1920)
     barred = _video(1280, 720, (0.125, 0.0, 0.875, 1.0))  # a 960x720 picture inside bars
-    assert fill_size(barred, "9:16") == (960, 1706) and fill_size(barred, "16:9") == (1280, 720)
+    assert fill_size(barred, "9:16") == (1080, 1920) and fill_size(barred, "16:9") == (1920, 1080)
     g = _fill_graph(barred, "9:16")
     assert g.startswith("[0:v:0]crop=960:720:160:0,split") and "boxblur" in g and g.endswith("setsar=1[v]")
 
@@ -1679,7 +1740,7 @@ def test_audio_from_a_combined_file_is_saved_as_a_file_type_players_open():
     assert SILENT in select(silent).notes
 
 
-def test_framing_quality_sets_the_size_and_never_enlarges():
+def test_framing_quality_sets_the_size():
     from o3in import reframe as R
     assert R.options({})["quality"] == "high" and R.options({"quality": "best"})["quality"] == "best"
     assert R.options({"quality": "huge"})["quality"] == "high"
@@ -1687,7 +1748,9 @@ def test_framing_quality_sets_the_size_and_never_enlarges():
     assert R.output_size(v, "9:16", R.QUALITIES["high"][1]) == (1080, 1920)
     assert R.output_size(v, "9:16", R.QUALITIES["small"][1]) == (720, 1280)
     assert R.output_size(v, "9:16", R.QUALITIES["best"][1]) == (1214, 2160)   # the whole 4K crop, not made bigger
-    assert R.SOURCE["small"]["max_height"] == 720 and R.SOURCE["best"]["mode"] == "original"
+    # A 9:16 slice is a third of a wide video: 1080 across needs a 4K download, 720 needs 1440p.
+    assert R.SOURCE["high"]["max_height"] == 2160 and R.SOURCE["small"]["max_height"] == 1440
+    assert R.SOURCE["best"]["mode"] == "original"
 
 
 def test_captions_are_drawn_as_timed_pictures_when_ffmpeg_has_no_libass(tmp_path):
