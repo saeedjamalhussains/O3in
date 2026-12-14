@@ -28,9 +28,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60  # a stuck step fails the build instead of hanging for hours
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -168,7 +168,7 @@ jobs:
           check debian:13 "$apt_retries && apt-get update && apt-get install -y gir1.2-webkit2-4.1 xvfb xauth"
           check fedora:42 "dnf install -y --setopt=retries=5 webkit2gtk4.1 xorg-x11-server-Xvfb xorg-x11-xauth which"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: O3in-${{ matrix.os }}
           path: dist/release/*
@@ -181,20 +181,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       # Chaquopy needs a Python of the same version as the one inside the app, to prepare packages.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         id: py
         with:
           python-version: "3.12"
 
-      - uses: gradle/actions/setup-gradle@v4  # caches Gradle; the version comes from android/gradlew
+      - uses: gradle/actions/setup-gradle@v6  # caches Gradle; the version comes from android/gradlew
 
       - name: Test the engine
         run: |
@@ -212,16 +212,19 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           [ -n "$ANDROID_KEYSTORE" ] || echo "::warning::No ANDROID_KEYSTORE secret: the APK is signed with a debug key, so it won't install over an earlier one."
-          for i in 1 2 3; do
+          # Maven Central sometimes answers "429 Too Many Requests" to GitHub's shared runners for a
+          # few minutes: wait longer each time (1, 2, then 4 minutes) so the limit has passed.
+          for i in 1 2 3 4; do
             (cd android && ./gradlew --no-daemon assembleRelease) && break
-            [ "$i" = 3 ] && exit 1
-            echo "Build failed (attempt $i of 3); trying again in $((i * 20)) seconds"; sleep $((i * 20))
+            [ "$i" = 4 ] && exit 1
+            wait=$((60 * (1 << (i - 1))))
+            echo "Build failed (attempt $i of 4); trying again in $wait seconds"; sleep $wait
           done
           mkdir -p dist/release
           cp android/app/build/outputs/apk/release/app-release.apk dist/release/O3in-Android.apk
           ls -l dist/release
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: O3in-android
           path: dist/release/*
@@ -234,7 +237,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release
           merge-multiple: true
@@ -254,7 +257,7 @@ jobs:
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign SHA256SUMS.txt
             rm -rf "$GNUPGHOME"
           fi
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           make_latest: true
           files: release/*
