@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <b>Version 1.5</b> · Mac · Windows · Linux · Android<br>
+  <b>Version 1.6</b> · Mac · Windows · Linux · Android<br>
   YouTube · Instagram · Facebook · X · Reddit · Pinterest
 </p>
 
@@ -40,6 +40,19 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.
 - **Updates itself.** When a new version is out, click **Update**.
 - **Looks at home.** O3in follows the look of your Mac, Windows or Linux.
+
+## What's new in 1.6
+
+Auto framing (Mac, Windows, Linux) now understands the scene, like a camera operator would.
+
+- **Finds far more faces.** A small neural face finder (YuNet) replaces the old one, so faces turned to the side, small, half-lit or partly hidden are found too: in our test videos, faces were found in 63–100% of moments instead of 1–29%. It is also quicker.
+- **Follows people when their face can't be seen.** Turned away, hidden by a hand, far away or in the dark, the person is still followed (NanoDet, a small neural finder for people and things). With nobody in the picture, it follows what moves on its own: cars, animals, balls and the like, never furniture.
+- **Follows whoever is talking, singing or moving.** Not one fixed face for a whole shot: when several people are in the picture, the frame goes to the one who is active, keeps others beside them when they fit, and never flicks back and forth. When it changes to someone across the picture, it cuts to them instead of sweeping past everything in between.
+- **No faces cut in half.** A face at the edge of the frame is either brought in whole or left out.
+- **Zooms with the scene.** Closer on one person, wider for a group, slowly and only for a clear change. Held shots of a person get a slight push in, like a camera creeping closer.
+- **Thinks ahead.** Each face and person is followed from moment to moment where they are heading, allowing for the original camera's own panning, and a moving subject gets room in front of them, so the frame is never chasing them.
+- A video sent to the Frame page from a browser no longer leaves its temporary copy behind for a moment after it is done.
+- The face and person finders are small (under 4 MB together), work offline and are free to use (MIT and Apache-2.0 licences).
 
 ## What's new in 1.5
 
