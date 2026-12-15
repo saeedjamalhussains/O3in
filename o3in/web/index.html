@@ -77,7 +77,6 @@ textarea:focus,textarea:focus-visible{outline:none}
 .pad{padding:14px 16px}
 .row{display:flex;align-items:center;gap:12px;min-height:44px;padding:9px 16px}
 .grow{flex:1;min-width:0}
-.cap-note{margin:6px 16px 10px}
 .row small,.field small,.choice small{display:block;color:var(--muted);font-size:var(--fs-s);line-height:1.35;margin-top:1px}
 details>summary{list-style:none}
 details>summary::-webkit-details-marker{display:none}
@@ -100,12 +99,6 @@ details[open]>summary .chev{transform:rotate(90deg)}
 select{appearance:none;-webkit-appearance:none;border:0;background:var(--sunk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center;
   border-radius:var(--r-s);padding:5px 30px 5px 11px;min-height:30px;max-width:100%;text-overflow:ellipsis}
 select:hover{filter:brightness(.97)}
-/* on/off switch */
-.switch{position:relative;flex:none;width:42px;height:26px;border:0;border-radius:13px;background:var(--sel);padding:0;transition:background-color .2s}
-.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .2s var(--ease)}
-.switch[aria-checked=true]{background:var(--accent)}
-.switch[aria-checked=true]::after{transform:translateX(16px)}
-.switch:disabled{opacity:.4}
 @media (max-width:560px){.field{grid-template-columns:1fr}.field>:last-child{justify-self:start}}
 
 /* ---------- link box ---------- */
@@ -161,16 +154,6 @@ a.btn-q{text-decoration:none;display:inline-flex;align-items:center}
 .pickbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 8px}
 .pickbar .btns{display:flex;gap:6px}
 @media (max-width:560px){.gallery{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x proximity;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none}.gallery figure{height:130px;scroll-snap-align:start}}
-
-/* social versions */
-.frame-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.chip.frame{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:9px;text-align:left;padding:9px 12px;border-radius:var(--r-s);font-size:var(--fs)}
-.chip.frame .shape{grid-row:span 2}
-.chip.frame small{color:var(--muted);font-size:var(--fs-s);line-height:1.3}
-.chip.frame[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
-.chip.frame[aria-pressed=true] small{color:inherit;opacity:.85}
-.shape{display:inline-block;border:1.5px solid currentColor;border-radius:2px;flex:none}
-.frame-note{margin:10px 0 0}
 
 /* ---------- the bar with the main button ---------- */
 .action{position:sticky;bottom:12px;z-index:3;margin-top:16px;background:color-mix(in srgb,var(--surface) 92%,transparent);border-radius:var(--r);
@@ -292,9 +275,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;hei
 [data-os=mac] select{min-height:24px;padding:3px 28px 3px 10px;border-radius:6px}
 [data-os=mac] .drop textarea{font-size:14px}
 [data-os=mac] .post h2{font-size:15px}
-[data-os=mac] .switch{width:38px;height:22px}
-[data-os=mac] .switch::after{width:18px;height:18px;top:2px;left:2px}
-[data-os=mac] .switch[aria-checked=true]::after{transform:translateX(16px)}
 [data-os=mac] :focus-visible{outline:none;box-shadow:0 0 0 3.5px color-mix(in srgb,var(--accent) 50%,transparent)}
 @media (prefers-color-scheme:dark){[data-os=mac] .btn,[data-os=mac] .signin .btn{background:#48484a;box-shadow:none}}
 
@@ -342,7 +322,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;hei
   <nav class="side" role="tablist" aria-label="O3in" aria-orientation="vertical">
     <div class="brand">O3in</div>
     <button role="tab" aria-selected="true" data-tab="get" data-name="Download"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg><span>Download</span></button>
-    <button role="tab" aria-selected="false" data-tab="frame" data-name="Frame" hidden><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M3 8v8M21 8v8"/></svg><span>Frame</span></button>
     <button role="tab" aria-selected="false" data-tab="queue" data-name="Queue"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Queue</span><span class="count" id="qcount" aria-label="active downloads"></span></button>
     <button role="tab" aria-selected="false" data-tab="signin" data-name="Sign-ins"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg><span>Sign-ins</span></button>
     <div class="foot">
@@ -368,21 +347,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:15px;hei
     </div>
     <div class="links" id="chips" aria-live="polite"></div>
     <div id="stage" aria-live="polite"></div>
-  </section>
-
-  <!-- FRAME -->
-  <section id="tab-frame" role="tabpanel" aria-label="Frame" hidden>
-    <div class="pagehead"><h1>Frame for social apps</h1><p>Vertical, square or wide copies that keep the person or action in the picture, made on this computer. Start from a link or from a video you already have.</p></div>
-    <div class="drop" id="fdrop">
-      <label class="sr" for="flinks">Video links</label>
-      <textarea id="flinks" rows="1" placeholder="Paste a video link, or drop or choose your own video" autocomplete="off" spellcheck="false"></textarea>
-      <div class="drop-foot">
-        <span class="hint" id="fhint">One link per line.</span>
-        <span><button class="btn-q" id="fpaste" type="button">Paste</button><button class="btn-q" id="pickvid" type="button">Choose a video file…</button></span>
-        <input type="file" id="vidfile" accept="video/mp4,video/quicktime,video/x-matroska,video/webm,video/x-m4v,.mp4,.mov,.mkv,.webm,.m4v" hidden>
-      </div>
-    </div>
-    <div id="fstage"></div>
   </section>
 
   <!-- QUEUE -->
@@ -436,9 +400,8 @@ async function api(path, body) {
 /* ---------- tabs ---------- */
 document.querySelectorAll("[role=tab]").forEach(b => b.addEventListener("click", () => {
   document.querySelectorAll("[role=tab]").forEach(x => x.setAttribute("aria-selected", x === b));
-  for (const t of ["get","frame","queue","signin"]) $("#tab-"+t).hidden = t !== b.dataset.tab;
+  for (const t of ["get","queue","signin"]) $("#tab-"+t).hidden = t !== b.dataset.tab;
   if (b.dataset.tab === "signin") loadSignins();
-  if (b.dataset.tab === "frame") renderFrameTab();
 }));
 const showTab = t => document.querySelector(`[data-tab=${t}]`).click();
 
@@ -456,15 +419,13 @@ document.addEventListener("keydown", e => {
   if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && tab) {
     e.preventDefault(); tab.click(); if (tab.dataset.tab === "get") ta.focus(); return; }
   if (mod && e.key.toLowerCase() === "l") { e.preventDefault(); showTab("get"); ta.focus(); ta.select(); return; }
-  if (mod && e.key === "Enter") { const b = !$("#tab-frame").hidden ? $("#fgo") : !$("#tab-get").hidden ? $("#dl") : null;
+  if (mod && e.key === "Enter") { const b = !$("#tab-get").hidden ? $("#dl") : null;
     if (b && !b.disabled) { e.preventDefault(); b.click(); } return; }
   if (e.key === "Escape" && document.activeElement === ta && ta.value) { ta.value = ""; grow(); check(); }
 });
 
 /* ---------- state ---------- */
-const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, pick: null, loading: false, error: null, seq: 0, signin: null, sMsg: null,
-  frames: new Set(),  // shapes to auto-frame saved videos into (kept while O3in is open)
-  fit: "follow", sound: "keep", captions: false, quality: "high", capLang: "", capLetters: "native" };  // how to frame them
+const S = { links: [], url: null, post: null, caps: null, sel: null, mode: "original", opt: {}, pick: null, loading: false, error: null, seq: 0, signin: null, sMsg: null };
 
 /* ---------- input ---------- */
 const ta = $("#links");
@@ -587,8 +548,6 @@ let SET = null, setErr = "";
 async function loadSettings() {
   try { SET = await api("/api/settings"); } catch {}
   renderSaveTo();
-  document.querySelector('[data-tab="frame"]').hidden = !SET?.can_frame; titleTabs();
-  $("#pickvid").hidden = !SET?.can_frame;
 }
 function saveToHtml() {
   if (!SET) return `<span class="k">Save to</span> <span class="sub">…</span>`;
@@ -684,146 +643,6 @@ async function loadSignins() {
 }
 
 /* ---------- render ---------- */
-/* ---------- auto framing ---------- */
-const framesOn = () => SET?.can_frame ? (SET.frames || []).map(f => f.id).filter(id => S.frames.has(id)) : [];
-const frameOpts = () => ({ fit: S.fit, sound: S.sound, captions: S.captions && !!SET?.can_caption, quality: S.quality,
-  caption_language: S.capLang, caption_letters: S.capLetters });
-// Captions in other languages use whisper's bigger model, downloaded the first time it's needed.
-const capLangNote = () => S.capLetters === "english" || S.capLang === "en" || SET.caption_turbo_ready ? ""
-  : `${S.capLang ? "This language" : "A language other than English"} needs a bigger speech model the first time (${SET.caption_turbo_mb} MB).`;
-function frameOptsHtml() {
-  const row = (k, label, items) => `<label class="field"><span>${esc(label)}</span><select data-fopt="${k}">${items.map(i =>
-    `<option value="${esc(i.id)}"${S[k] === i.id ? " selected" : ""}>${esc(i.label)}</option>`).join("")}</select></label>`;
-  const capNote = !SET.can_caption ? esc(SET.caption_missing || "Captions aren't available here.")
-    : SET.caption_model_ready ? "Written into the picture on this computer with whisper.cpp, in time with the voice. No extra files."
-    : `Written on this computer with whisper.cpp. The first time, it downloads its speech model (${SET.caption_model_mb} MB).`;
-  return `<div class="frame-opts" ${S.frames.size ? "" : "hidden"}>
-    ${row("fit", "Framing", SET.fits || [])}${row("quality", "Quality", SET.qualities || [])}${row("sound", "Sound", SET.sounds || [])}
-    <div class="field"><span id="capk">Captions<small>${capNote}</small></span>
-      <button class="switch" type="button" role="switch" data-fcap aria-label="Captions" aria-checked="${S.captions && SET.can_caption}" ${SET.can_caption ? "" : "disabled"}></button></div>
-    <div class="cap-opts" ${S.captions && SET.can_caption ? "" : "hidden"}>
-      ${row("capLang", "Language", SET.caption_languages || [])}${row("capLetters", "Written as", SET.caption_letters || [])}
-      <p class="sub cap-note" ${capLangNote() ? "" : "hidden"}>${esc(capLangNote())}</p></div></div>`;
-}
-const FRAME_NOTE = () => !S.frames.size ? "Choose one or more shapes. Each one is a new copy."
-  : (S.fit === "blur" ? "New copies showing the whole picture over a blurred copy of it" : "New copies that follow the person or action")
-    + (S.captions && SET?.can_caption ? ", with captions" : "") + ". They are re-encoded; the original is kept as it is.";
-function framesRow() {
-  if (!SET?.can_frame) return "";
-  const icon = id => { const [w, h] = id.split(":").map(Number), k = 14 / Math.max(w, h);
-    return `<span class="shape" style="width:${Math.round(w*k)}px;height:${Math.round(h*k)}px"></span>`; };
-  return `<div class="group social"><div class="pad"><div class="frame-grid">${SET.frames.map(f =>
-    `<button class="chip frame" type="button" data-frame="${esc(f.id)}" aria-pressed="${S.frames.has(f.id)}">${icon(f.id)}<b>${esc(f.id)}</b><small>${esc(f.label)}</small></button>`).join("")}</div>
-    <p class="sub frame-note">${esc(FRAME_NOTE())}</p></div>${frameOptsHtml()}</div>`;
-}
-function wireFrames(root, after) {
-  const note = () => {
-    const n = root.querySelector(".frame-note"); if (n) n.textContent = FRAME_NOTE();
-    const o = root.querySelector(".frame-opts"); if (o) o.hidden = !S.frames.size;
-  };
-  root.querySelectorAll("[data-frame]").forEach(b => b.onclick = () => {
-    const id = b.dataset.frame; S.frames.has(id) ? S.frames.delete(id) : S.frames.add(id);
-    b.setAttribute("aria-pressed", S.frames.has(id));
-    note(); if (after) after();
-  });
-  const capNote = () => { const n = root.querySelector(".cap-note"); if (n) { n.textContent = capLangNote(); n.hidden = !n.textContent; } };
-  root.querySelectorAll("select[data-fopt]").forEach(sel => sel.onchange = () => { S[sel.dataset.fopt] = sel.value; capNote(); note(); if (after) after(); });
-  root.querySelectorAll("[data-fcap]").forEach(b => b.onclick = () => {
-    S.captions = !S.captions; b.setAttribute("aria-checked", S.captions);
-    const o = root.querySelector(".cap-opts"); if (o) o.hidden = !S.captions;
-    note(); if (after) after();
-  });
-}
-/* ---------- the Frame tab ---------- */
-// Its own links and settings: each video is saved as it is, then framed into the chosen shapes.
-const F = { links: [], msg: "" }, fta = $("#flinks");
-function fgrow() { fta.style.height = "auto"; fta.style.height = Math.min(fta.scrollHeight, 180) + "px"; }
-const fcheck = debounce(async () => {
-  const text = fta.value.trim();
-  F.links = text ? (await api("/api/check", { text })).links : []; F.msg = "";
-  const ok = F.links.filter(l => l.ok).length, bad = F.links.length - ok;
-  $("#fhint").innerHTML = !F.links.length ? "One link per line."
-    : `${ok} link${ok === 1 ? "" : "s"} ready` + (bad ? ` · <span class="err">${bad} can't be used</span>` : "");
-  renderFrameAction();
-}, 220);
-fta.addEventListener("input", () => { fgrow(); fcheck(); });
-fta.addEventListener("paste", () => setTimeout(() => { fgrow(); fcheck(); }, 0));
-$("#fpaste").addEventListener("click", async () => {
-  try { const t = await navigator.clipboard.readText(); if (t) { fta.value = fta.value.trim() ? fta.value.trim()+"\n"+t : t; fgrow(); fcheck(); } }
-  catch { fta.focus(); $("#fhint").textContent = MAC ? "Press ⌘V to paste." : "Press Ctrl+V to paste."; }
-});
-const fdrop = $("#fdrop");
-fdrop.addEventListener("dragover", e => { e.preventDefault(); fdrop.classList.add("over"); });
-fdrop.addEventListener("dragleave", () => fdrop.classList.remove("over"));
-fdrop.addEventListener("drop", e => { e.preventDefault(); fdrop.classList.remove("over");
-  const file = [...(e.dataTransfer.files || [])][0];
-  if (file) return sendVideo(file);
-  const t = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
-  if (t) { fta.value = fta.value.trim() ? fta.value.trim()+"\n"+t : t; fgrow(); fcheck(); } });
-
-function renderFrameTab() {
-  if (!SET?.can_frame) { $("#fstage").innerHTML = ""; return; }
-  if (!S.frames.size) S.frames.add("9:16");
-  $("#fstage").innerHTML = `<p class="label">Shapes and settings</p>${framesRow()}
-    <div class="action"><div class="saveto" data-saveto>${saveToHtml()}</div><div class="summary" id="fsum"></div></div>`;
-  wireFrames($("#fstage"), renderFrameAction);
-  renderFrameAction();
-}
-function renderFrameAction() {
-  const el = $("#fsum"); if (!el) return;
-  const ok = F.links.filter(l => l.ok), shapes = framesOn();
-  const what = !shapes.length ? "<b>Choose at least one shape.</b>"
-    : `<b>${esc(shapes.join(", "))}</b> <span class="sub">· ${esc((SET.qualities || []).find(q => q.id === S.quality)?.label || "")}${frameOpts().captions ? " · with captions" : ""}</span>`;
-  const note = F.msg ? `<span class="err">${esc(F.msg)}</span>`
-    : ok.length ? `${ok.length === 1 ? "The video is" : `${ok.length} videos are`} downloaded${S.quality === "best" ? " in the best quality" : S.quality === "small" ? " at up to 720p" : " at up to 1080p"} and framed. Only the framed versions are saved.`
-    : "Paste a link above, or drop or choose your own video. Only the framed versions are saved.";
-  el.innerHTML = `<div class="what"><div>${what}</div><div class="note">${note}</div></div>
-    <button class="primary" id="fgo" type="button" title="${MOD}${MAC ? "↩" : "Enter"}" aria-keyshortcuts="${MAC ? "Meta" : "Control"}+Enter" ${ok.length && shapes.length ? "" : "disabled"}>${ok.length > 1 ? `Download and frame ${ok.length}` : "Download and frame"}</button>`;
-  $("#fgo").onclick = async () => {
-    const b = $("#fgo"); b.disabled = true; b.textContent = "Adding…";
-    try {
-      await api("/api/download", { urls: ok.map(l => l.url), prefs: SET.frame_sources?.[S.quality] || { mode: "original" }, frames: framesOn(), frame_options: frameOpts(), only_framed: true });
-      fta.value = ""; fgrow(); F.links = []; $("#fhint").textContent = "One link per line."; showTab("queue"); poll(true);
-    } catch (e) { F.msg = e.message; renderFrameAction(); }
-  };
-}
-// Your own video: in the O3in window the system's file picker gives its place, and the framed
-// versions go next to it. In a browser (or when a file is dropped) the video is sent to O3in on
-// this computer, framed in a private temporary folder, and only the framed versions are saved,
-// in your download folder.
-$("#pickvid").addEventListener("click", async () => {
-  if (!framesOn().length) { F.msg = "Choose at least one shape."; return renderFrameAction(); }
-  if (!SET?.can_pick_video) return $("#vidfile").click();
-  const b = $("#pickvid");
-  b.disabled = true; b.textContent = "Choosing…";
-  try {
-    const r = await api("/api/frame-file", { frames: framesOn(), frame_options: frameOpts() });
-    if (r.picked) { showTab("queue"); poll(true); }
-  } catch (e) { F.msg = e.message; renderFrameAction(); }
-  b.disabled = false; b.textContent = "Choose a video file…";
-});
-$("#vidfile").addEventListener("change", e => { const f = e.target.files[0]; e.target.value = ""; if (f) sendVideo(f); });
-function sendVideo(file) {
-  if (!framesOn().length) { F.msg = "Choose at least one shape."; return renderFrameAction(); }
-  if (!/\.(mp4|mov|mkv|webm|m4v)$/i.test(file.name)) { F.msg = "Choose a video file (.mp4, .mov, .mkv, .webm or .m4v)."; return renderFrameAction(); }
-  const b = $("#pickvid"), hint = $("#fhint");
-  b.disabled = true; F.msg = ""; renderFrameAction();
-  const x = new XMLHttpRequest();  // fetch can't report how much has been sent
-  x.open("POST", "/api/frame-upload");
-  x.setRequestHeader("X-O3in-Token", TOKEN);
-  x.setRequestHeader("Content-Type", "application/octet-stream");
-  x.setRequestHeader("X-O3in-Name", encodeURIComponent(file.name));
-  x.setRequestHeader("X-O3in-Options", encodeURIComponent(JSON.stringify({ frames: framesOn(), frame_options: frameOpts() })));
-  x.upload.onprogress = e => { if (e.lengthComputable) hint.textContent = `Sending “${file.name}” to O3in… ${Math.floor(100 * e.loaded / e.total)}%`; };
-  const done = msg => { b.disabled = false; hint.textContent = "One link per line."; if (msg) { F.msg = msg; renderFrameAction(); } };
-  x.onload = () => {
-    let j = {}; try { j = JSON.parse(x.responseText); } catch {}
-    if (x.status === 200) { done(); showTab("queue"); poll(true); } else done(j.error || "O3in couldn't take that video.");
-  };
-  x.onerror = () => done("The video couldn't be sent to O3in. Try again.");
-  x.send(file);
-}
-
 function render() {
   const st = $("#stage"), ok = S.links.filter(l => l.ok);
   if (ok.length > 1) return renderBatch(ok);
@@ -1049,21 +868,20 @@ async function startDownload(urls, p) {
 
 /* ---------- queue ---------- */
 const PNAME = {youtube:"YouTube",instagram:"Instagram",facebook:"Facebook",x:"X",pinterest:"Pinterest",reddit:"Reddit"};
-const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Downloading", framing:"Framing", done:"Saved", failed:"Failed", cancelled:"Cancelled" };
+const STATUS = { queued:"Waiting", analysing:"Reading the post", downloading:"Downloading", done:"Saved", failed:"Failed", cancelled:"Cancelled" };
 const REVEAL = navigator.platform.startsWith("Mac") ? "Show in Finder" : navigator.platform.startsWith("Win") ? "Show in Explorer" : "Show in folder";
 const MODE = { original:"Best quality", custom:"Custom quality", balanced:"Balanced", data_saver:"Data saver", video_only:"Video only", audio_only:"Audio only", images_only:"Images only", complete_post:"Complete post" };
 const left = s => s >= 3600 ? `${s/3600|0} h ${Math.round(s%3600/60)} min left` : s >= 60 ? `${Math.round(s/60)} min left` : `${Math.max(1, Math.round(s))} s left`;
 // Rows are updated in place, not rebuilt on every refresh, so progress bars glide forward and
 // the moving "working" bar keeps its rhythm instead of jumping back to the start each second.
 function jobParts(j) {
-  const live = ["downloading", "analysing", "framing"].includes(j.status);
+  const live = ["downloading", "analysing"].includes(j.status);
   const cls = j.status === "failed" ? "err" : j.status === "done" ? "ok" : live ? "live" : "";
-  const dl = j.status === "downloading", fr = j.status === "framing";
-  const shapes = (j.frames || []).length ? (j.local || j.only_framed ? "" : "+ ") + j.frames.join(", ") + (j.frame_opts?.captions ? " with captions" : "") : "";
-  const info = [fr && j.stage ? j.stage : "", j.local ? "On this computer" : PNAME[j.platform] || j.platform || "", j.local ? "" : MODE[j.mode] || j.mode, shapes,
-    (dl || fr) && j.percent != null ? Math.floor(j.percent)+"%" : "", dl && j.speed ? size(j.speed)+"/s" : "",
+  const dl = j.status === "downloading";
+  const info = [PNAME[j.platform] || j.platform || "", MODE[j.mode] || j.mode,
+    dl && j.percent != null ? Math.floor(j.percent)+"%" : "", dl && j.speed ? size(j.speed)+"/s" : "",
     dl && j.eta ? left(j.eta) : "", j.attempts > 1 && j.status !== "done" ? `try ${j.attempts}` : ""].filter(Boolean).join(" · ");
-  const bar = dl || fr ? (j.percent != null ? "pct" : "ind") : j.status === "analysing" ? "ind" : "";
+  const bar = dl ? (j.percent != null ? "pct" : "ind") : j.status === "analysing" ? "ind" : "";
   const saved = j.status === "done" && j.files.length;
   const shape = JSON.stringify([j.status, j.title, j.url, j.thumbnail, j.error, j.reason, j.notes, j.files, bar]);
   const html = `<div class="th">${j.thumbnail ? `<img src="${esc(j.thumbnail)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</div>
@@ -1079,7 +897,7 @@ function jobParts(j) {
 function renderJobs(J) {
   const box = $("#jobs");
   if (!J.length) {  // saved downloads leave the queue: O3in keeps no history
-    if (!box.querySelector(".empty")) box.innerHTML = `<div class="empty"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg><b>Nothing in the queue</b>Paste a link on the Download or Frame page to start.</div>`;
+    if (!box.querySelector(".empty")) box.innerHTML = `<div class="empty"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14"/></svg><b>Nothing in the queue</b>Paste a link on the Download page to start.</div>`;
     return;
   }
   const old = new Map([...box.querySelectorAll(".job[data-id]")].map(el => [el.dataset.id, el]));
@@ -1120,10 +938,10 @@ async function poll(once) {
     const r = await api("/api/jobs"), J = r.jobs.slice().reverse();
     const active = J.filter(j => !["done","failed","cancelled"].includes(j.status)).length;
     const working = J.filter(j => j.status === "downloading" || j.status === "analysing").length,
-      framing = J.filter(j => j.status === "framing").length, waiting = active - working - framing;
+      waiting = active - working;
     $("#qcount").textContent = active || "";
     $("#pause").textContent = r.paused ? "Resume queue" : "Pause queue"; $("#pause").dataset.p = r.paused ? "1" : "";
-    $("#qsum").textContent = J.length ? [working ? `${working} downloading` : "", framing ? `${framing} framing` : "", waiting ? `${waiting} waiting` : "",
+    $("#qsum").textContent = J.length ? [working ? `${working} downloading` : "", waiting ? `${waiting} waiting` : "",
       J.some(j=>j.status==="done") ? `${J.filter(j=>j.status==="done").length} saved` : "", J.some(j=>j.status==="failed") ? `${J.filter(j=>j.status==="failed").length} failed` : "", r.paused ? "Paused" : ""].filter(Boolean).join(" · ") : "Nothing in the queue";
     renderJobs(J);
     pollTimer = setTimeout(poll, active ? 800 : 3000);

@@ -71,12 +71,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// O3in's Python package, without the desktop-only parts (window, web page, desktop updater,
-// auto framing and captions).
+// O3in's Python package, without the desktop-only parts (window, web page, desktop updater).
 val pythonSrc = layout.buildDirectory.dir("python-src")
 val syncO3in by tasks.registering(Sync::class) {
     from(repo.resolve("o3in")) {
-        exclude("web/**", "models/**", "app.py", "update.py", "cli.py", "reframe.py", "captions.py", "**/__pycache__/**", "**/*.pyc")
+        exclude("web/**", "app.py", "update.py", "cli.py", "**/__pycache__/**", "**/*.pyc")
         into("o3in")
     }
     into(pythonSrc)

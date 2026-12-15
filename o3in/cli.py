@@ -80,15 +80,6 @@ def cmd_doctor(_a, _c) -> int:
     print(f"  {'deno':<11} " + (f"{deno}  ({dver or 'BROKEN: it would not start'})" if deno
                                 else "MISSING: some YouTube formats may be unavailable"))
     ok &= deno is None or dver is not None
-    from .reframe import missing as frame_missing, face_finder_name
-    why = frame_missing()
-    finder = face_finder_name()
-    print(f"  {'framing':<11} " + (f"ok ({finder})" if finder else "ok (no OpenCV: no face finding)") if not why else f"MISSING: {why}")
-    from . import captions
-    cwhy = captions.missing()
-    print(f"  {'captions':<11} " + (f"MISSING: {cwhy}" if cwhy else ("ok (drawn by ffmpeg's libass)" if captions.libass() else "ok (drawn with Pillow; this ffmpeg has no libass)"
-                    if captions.pillow() else "can't be drawn: this ffmpeg has no libass and Pillow isn't installed")
-                                    + ("" if captions.model_ready() else f" (speech model downloads on first use, {captions.MODEL['size'] // 1_000_000} MB)")))
     print(f"  data dir    {data_dir()}")
     return 0 if ok else 1
 
@@ -140,13 +131,12 @@ def cmd_get(a, c) -> int:
         c.download_dir = a.output
     a.mode = a.mode or c.default_mode
     prefs = _prefs(a)
-    frames = _frames(a.frame)
     q = DownloadQueue(Engine(c), concurrency=a.jobs)
-    jobs = [q.add(u, prefs, frames=frames, frame_opts=_frame_opts(a), only_framed=a.only_framed) for u in raw]
+    jobs = [q.add(u, prefs) for u in raw]
     last = ""
     while any(j.status not in ("done", "failed", "cancelled") for j in jobs):
         line = "  ".join(
-            f"[{j.id}] {j.status}" + (f" {j.to_dict()['percent']}%" if j.to_dict()["percent"] is not None and j.status in ("downloading", "framing") else "")
+            f"[{j.id}] {j.status}" + (f" {j.to_dict()['percent']}%" if j.to_dict()["percent"] is not None and j.status == "downloading" else "")
             for j in jobs)
         if line != last and sys.stderr.isatty():
             print("\r" + line[:200].ljust(len(last)), end="", file=sys.stderr)
@@ -166,66 +156,6 @@ def cmd_get(a, c) -> int:
             failed += 1
             print(f"     error: {j.error}")
     return 1 if failed else 0
-
-
-def _frames(text: str | None) -> list[str]:
-    from .reframe import ASPECTS, missing
-    if not text:
-        return []
-    frames = [f.strip() for f in text.replace(" ", ",").split(",") if f.strip()]
-    bad = [f for f in frames if f not in ASPECTS]
-    if bad:
-        raise SystemExit(f"error: unknown shape {', '.join(bad)}. Choose from: {', '.join(ASPECTS)}")
-    if missing():
-        raise SystemExit(f"error: {missing()}")
-    return frames
-
-
-def _frame_opts(a) -> dict:
-    return {"fit": a.fit, "sound": a.sound, "captions": a.captions, "quality": a.quality,
-            "caption_language": a.caption_language, "caption_letters": a.caption_letters}
-
-
-def _add_frame_args(p) -> None:
-    from .reframe import FITS, QUALITIES, SOUNDS
-    p.add_argument("--fit", choices=list(FITS), default="follow",
-                   help="follow: crop around the subject (default); blur: the whole picture over blurred sides")
-    p.add_argument("--sound", choices=list(SOUNDS), default="keep",
-                   help="keep (default); even: the loudness social apps use; clean: even, with less background noise")
-    p.add_argument("--quality", choices=list(QUALITIES), default="high",
-                   help="of the new copies: high (default, 1080p), best (up to 4K, larger files), small (720p)")
-    p.add_argument("--captions", action="store_true",
-                   help="write what is said on the video, in time with the voice (whisper.cpp, on this computer; "
-                        "downloads its speech model, about 190 MB, the first time), drawn into the picture")
-    p.add_argument("--caption-language", default="", metavar="CODE",
-                   help="language spoken, e.g. en, hi, te, ta, es (default: recognise it). Languages other than "
-                        "English use a larger speech model, about 574 MB, downloaded the first time")
-    p.add_argument("--caption-letters", choices=["native", "roman", "english"], default="native",
-                   help="native: the language's own letters (default); roman: English letters, the way people "
-                        "type in chats (Hinglish, Tinglish…); english: translated into English")
-
-
-def cmd_frame(a, c) -> int:
-    from .reframe import ReframeError, reframe
-    frames = _frames(a.to) or ["9:16"]
-    status = 0
-    for f in a.files:
-        def show(p, name=Path(f).name):
-            if sys.stderr.isatty():
-                print(f"\r{name}: framing {p * 100:.0f}%", end="", file=sys.stderr)
-        try:
-            made, notes = reframe(f, frames, progress=show, **_frame_opts(a))
-        except (ReframeError, OSError) as e:
-            print(f"\nerror: {f}: {e}", file=sys.stderr)
-            status = 1
-            continue
-        if sys.stderr.isatty():
-            print(file=sys.stderr)
-        for m in made:
-            print(m)
-        for n in notes:
-            print(f"note: {n}")
-    return status
 
 
 def cmd_signin(a, c) -> int:
@@ -309,18 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--output", help="download folder")
     p.add_argument("-j", "--jobs", type=int, help="concurrent downloads")
     _add_quality_args(p)
-    p.add_argument("--frame", metavar="SHAPES", help="also make auto-framed versions of saved videos, e.g. 9:16,1:1 "
-                   "(9:16 Reels/Shorts/TikTok, 4:5, 1:1, 16:9)")
-    p.add_argument("--only-framed", action="store_true",
-                   help="with --frame: save only the framed versions, not the video itself")
-    _add_frame_args(p)
     p.set_defaults(fn=cmd_get)
-
-    p = sub.add_parser("frame", help="auto-frame a video into other shapes (vertical for Reels, square…)")
-    p.add_argument("files", nargs="+", help="video files")
-    p.add_argument("--to", metavar="SHAPES", default="9:16", help="shapes to make, e.g. 9:16,4:5,1:1,16:9 (default 9:16)")
-    _add_frame_args(p)
-    p.set_defaults(fn=cmd_frame)
 
     p = sub.add_parser("signin", help="use your browser's sign-in for a platform (stories, private accounts you follow)")
     p.add_argument("platform", nargs="?", help="instagram, facebook, x, youtube, reddit or pinterest")

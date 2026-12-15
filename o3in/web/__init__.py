@@ -17,7 +17,7 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import __version__, captions, reframe, runtime, signin, urls
+from .. import __version__, runtime, signin, urls
 from ..update import Updater
 from ..capabilities import PLATFORM_NAMES, capabilities, selection_summary  # noqa: F401 (used by tests too)
 from ..adapters.gallerydl import served_container
@@ -27,7 +27,6 @@ from ..quality import ContainerIncompatible, Mode, Preferences, QualityUnavailab
 from ..queue import DownloadQueue
 
 MAX_BODY = 1 << 20
-MAX_VIDEO = 64 << 30  # a video sent from the page to be framed (64 GB)
 CACHE_SECONDS = 15 * 60
 
 
@@ -156,31 +155,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
 
     def settings_state() -> dict:
         c = engine.config
-        why = reframe.missing()
         return {"download_dir": c.download_dir, "display": show_path(c.download_dir),
-                "sort_by_site": bool(c.folder_template.strip("/ ")), "can_browse": "choose_folder" in hooks,
-                # Auto framing (vertical, square… versions): what it can make, and whether a video file
-                # on this computer can be chosen (the desktop window's own file picker).
-                "frames": [{"id": k, "label": label} for k, (_w, _h, label) in reframe.ASPECTS.items()],
-                "can_frame": why is None, "frame_missing": why, "can_pick_video": why is None and "choose_video" in hooks,
-                "fits": [{"id": k, "label": v} for k, v in reframe.FITS.items()],
-                "sounds": [{"id": k, "label": v} for k, v in reframe.SOUNDS.items()],
-                "qualities": [{"id": k, "label": v[0]} for k, v in reframe.QUALITIES.items()],
-                "frame_sources": reframe.SOURCE,
-                # Captions: whisper.cpp on this computer; its speech model is downloaded the first time.
-                "can_caption": why is None and captions.missing() is None and captions.can_draw(),
-                "caption_missing": captions.missing() or (None if captions.can_draw() else
-                                    "This ffmpeg can't draw captions (no libass). Install Pillow (pip install pillow) and O3in draws them itself."),
-                "caption_model_ready": captions.model_ready(), "caption_model_mb": round(captions.MODEL["size"] / 1e6),
-                "caption_turbo_ready": captions.model_ready("turbo"), "caption_turbo_mb": round(captions.TURBO["size"] / 1e6),
-                "caption_languages": [{"id": k, "label": v} for k, v in captions.LANGUAGES.items()],
-                "caption_letters": [{"id": k, "label": v} for k, v in captions.LETTERS.items()]}
-
-    def chosen_frames(body: dict) -> list[str]:
-        frames = [a for a in (body.get("frames") or []) if a in reframe.ASPECTS]
-        if frames and reframe.missing():
-            raise ValueError(reframe.missing())
-        return frames
+                "sort_by_site": bool(c.folder_template.strip("/ ")), "can_browse": "choose_folder" in hooks}
 
     def signin_state() -> dict:
         chosen = engine.config.signin or {}
@@ -233,9 +209,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
             if api and not hmac.compare_digest(self.headers.get("X-O3in-Token", ""), token):
                 self._send(403, {"error": "Reload the O3in page and try again."}); return False
             kind = self.headers.get("Content-Type", "")
-            upload = urlsplit(self.path).path == "/api/frame-upload"
-            if self.command == "POST" and not kind.startswith("application/octet-stream" if upload else "application/json"):
-                self._send(415, {"error": "expected a video" if upload else "expected JSON"}); return False
+            if self.command == "POST" and not kind.startswith("application/json"):
+                self._send(415, {"error": "expected JSON"}); return False
             return True
 
         def _send(self, code: int, obj=None, body: bytes | None = None, ctype="application/json",
@@ -280,54 +255,9 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                 return self._send(200, {"paused": queue.paused, "jobs": [j.to_dict() for j in queue.jobs()]})
             self._send(404, {"error": "not found"})
 
-        def _upload(self) -> None:
-            """A video sent from the page (the Frame page's file picker or a dropped file), to be
-            framed. It is written to a private temporary folder, never to the person's folders;
-            only the framed versions are saved, in the download folder, and the copy is deleted."""
-            import shutil
-            import tempfile
-            from urllib.parse import unquote
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0:
-                raise ValueError("The video is empty.")
-            if n > MAX_VIDEO:
-                raise ValueError("That video is too big to send (64 GB at most).")
-            name = Path(unquote(self.headers.get("X-O3in-Name", "")).replace("\\", "/")).name.strip() or "video.mp4"
-            if name.startswith(".") or not reframe.is_video(name):
-                raise ValueError("Choose a video file (.mp4, .mov, .mkv, .webm or .m4v).")
-            opts = json.loads(unquote(self.headers.get("X-O3in-Options", "")) or "{}")
-            frames = chosen_frames(opts)
-            if not frames:
-                raise ValueError("Choose at least one shape.")
-            work = Path(tempfile.mkdtemp(prefix="o3in-sent-")).resolve()
-            if shutil.disk_usage(work).free < n * 2.2:  # the copy, plus room for the framed versions
-                shutil.rmtree(work, ignore_errors=True)
-                raise ValueError("Not enough free space on this computer to frame that video.")
-            dest = work / name
-            left = n
-            try:
-                with open(dest, "wb") as f:
-                    while left > 0:
-                        chunk = self.rfile.read(min(left, 1 << 20))
-                        if not chunk:
-                            raise ValueError("The video didn't arrive completely. Try again.")
-                        f.write(chunk)
-                        left -= len(chunk)
-            except BaseException:
-                shutil.rmtree(work, ignore_errors=True)
-                raise
-            job = queue.add_file(str(dest), frames, opts.get("frame_options"), save_to=engine.config.download_dir, title=name)
-            self._send(200, {"job": job.to_dict()})
-
         def do_POST(self):
             if not self._guard():
                 return
-            if urlsplit(self.path).path == "/api/frame-upload":
-                try:
-                    return self._upload()
-                except (ValueError, OSError, json.JSONDecodeError) as e:
-                    self.close_connection = True  # the rest of the video may still be on its way
-                    return self._send(400, {"error": str(e)})
             try:
                 body = self._json()
                 path = urlsplit(self.path).path
@@ -347,25 +277,8 @@ def make_handler(engine: Engine, queue: DownloadQueue, allowed_hosts: set[str], 
                     if not links:
                         raise ValueError("No supported links to download")
                     prefs = Preferences.from_dict(body.get("prefs") or {})
-                    frames = chosen_frames(body)
-                    opts = body.get("frame_options")
-                    only = bool(body.get("only_framed"))  # the Frame page: no copy of the original
-                    jobs = [queue.add(u, prefs, post=cache.get(u), frames=frames, frame_opts=opts, only_framed=only).to_dict()
-                            for u in links]
+                    jobs = [queue.add(u, prefs, post=cache.get(u)).to_dict() for u in links]
                     return self._send(200, {"jobs": jobs})
-                if path == "/api/frame-file":  # frame a video on this computer, chosen in the system's picker
-                    frames = chosen_frames(body)
-                    if not frames:
-                        raise ValueError("Choose at least one shape.")
-                    choose = hooks.get("choose_video")
-                    if not choose:
-                        raise ValueError("Choosing a video file works in the O3in window.")
-                    picked = choose()
-                    if not picked:
-                        return self._send(200, {"picked": False})
-                    if not (Path(picked).is_file() and reframe.is_video(picked)):
-                        raise ValueError("Choose a video file (.mp4, .mov, .mkv, .webm or .m4v).")
-                    return self._send(200, {"picked": True, "job": queue.add_file(picked, frames, body.get("frame_options")).to_dict()})
                 if path == "/api/settings":
                     if "download_dir" in body:
                         use_folder(engine.config, body["download_dir"])

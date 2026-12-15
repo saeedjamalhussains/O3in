@@ -23,9 +23,6 @@ o3in analyse <link>                  # show every format the website offers
 o3in get <link> [<link> ...]         # download one or more links
 o3in get <link> --items 1,3,5-7      # only these items of a carousel, gallery or playlist
 o3in get <link> -m audio_only -o ~/Music  # choose the mode and the folder
-o3in get <link> --frame 9:16,1:1     # also make auto-framed copies (9:16, 4:5, 1:1, 16:9)
-o3in frame video.mp4 --to 9:16,4:5   # auto-frame a video file on this computer
-o3in frame video.mp4 --fit blur --sound clean --captions   # whole picture, cleaner sound, captions
 o3in signin instagram                # use your browser's Instagram sign-in
 o3in config                          # show or change settings
 o3in doctor                          # check that ffmpeg, Deno and the rest work
@@ -177,9 +174,6 @@ o3in/
   quality.py     formats, modes, best-quality choice, containers
   adapters/      yt-dlp and gallery-dl, chosen per website
   merge.py       joins video and sound with ffmpeg (no re-encoding), checks files with ffprobe
-  reframe.py     auto framing: finds and follows faces (YuNet), people (NanoDet) and movement, glides and zooms, crops to 9:16, 4:5, 1:1
-                 or 16:9 (or fits the whole picture over blurred sides); evens out the sound
-  captions.py    auto captions: whisper.cpp speech to text, short phrases lit word by word
   signin.py      per-site sign-in from your browser, read on your computer only
   update.py      in-app updates from GitHub releases
   android.py     the bridge the Android app calls

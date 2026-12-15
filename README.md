@@ -34,7 +34,6 @@ Not sure which Mac you have? Open the Apple menu and choose **About This Mac**. 
 - **Best quality by default.** O3in picks the best version the website has, and joins video and sound without re-encoding.
 - **Choose exactly what you want.** Best quality, a chosen resolution, a small file, video only, audio only, or the complete post with its caption.
 - **Pick items.** From a carousel, gallery or playlist, save only the items you choose.
-- **Auto framing.** Make vertical (9:16), portrait (4:5), square (1:1) or wide (16:9) copies that follow the person or the action.
 - **Many links at once.** Paste several links and they download together in the queue. Nothing is kept once they're saved.
 - **Your folder.** Save to any folder you like, and optionally sort into folders by site and account.
 - **Your sign-in, safely.** For stories, private accounts you follow and age-restricted videos, sign in through your browser. O3in never asks for or stores your password.

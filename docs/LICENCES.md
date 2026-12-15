@@ -10,13 +10,7 @@ O3in uses this software from other people. Each part keeps its own licence:
 | [yt-dlp-ejs](https://github.com/yt-dlp/ejs) | Solves YouTube's JavaScript checks | Unlicense, MIT, ISC |
 | [Deno](https://deno.com) | Runs that JavaScript on your computer | MIT |
 | [gallery-dl](https://github.com/mikf/gallery-dl) | Gets photos, stories and posts | GPL-2.0 |
-| [FFmpeg](https://ffmpeg.org) | Joins video and sound without change; makes the framed versions (x264) | GPL |
-| [NumPy](https://numpy.org) | Measures the pictures for auto framing | BSD-3-Clause |
-| [OpenCV](https://opencv.org) | Runs the face finder for auto framing | Apache-2.0 |
-| [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (face_detection_yunet_2023mar.onnx, in `o3in/models`) | The face finder for auto framing | MIT |
-| [NanoDet-Plus](https://github.com/opencv/opencv_zoo/tree/main/models/object_detection_nanodet) (object_detection_nanodet_2022nov.onnx, in `o3in/models`) | Finds people for auto framing where no face can be seen | Apache-2.0 |
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [pywhispercpp](https://github.com/absadiki/pywhispercpp) | Turns speech into captions, on your computer | MIT |
-| [Whisper speech model](https://github.com/openai/whisper) (downloaded on first use) | Recognises speech for captions | MIT |
+| [FFmpeg](https://ffmpeg.org) | Joins video and sound without change | GPL |
 | [Python](https://www.python.org) | Runs O3in | PSF License |
 | [pywebview](https://pywebview.flowrl.com) | Shows the O3in window | BSD-3-Clause |
 | [Bottle](https://bottlepy.org), [proxy_tools](https://github.com/jtushman/proxy_tools) | Help the O3in window | MIT |
